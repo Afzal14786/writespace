@@ -6,7 +6,9 @@
   />
 </div>
 
-<h1 align="left">𝑊𝑟𝑖𝑡𝑒𝑠𝑝𝑎𝑐𝑒</h1>
+<h1 align="left">𝑊𝑟𝑖𝑡𝑒𝑠𝑝𝑎𝑐𝑒  <i>— Where your words find their readers.</i></h1>
+
+> **Write freely. Share widely. Connect deeply.**
 
 <p align="center">
   <i>A Social Blogging Platform for Developers and Technical Communities.</i>
