@@ -58,7 +58,7 @@ The following routes remain mounted in `v1.0.0` for backward compatibility with 
 
 - [API Overview & First-Party Scope](./overview.md)
 - [Endpoints Reference](./endpoints/README.md)
-- [Documentation Changelog](../reference/changelog.md)
+- [Documentation Changelog](./changelog.md)
 
 ---
 
