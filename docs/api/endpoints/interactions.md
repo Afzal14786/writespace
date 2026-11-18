@@ -14,7 +14,7 @@ All 24 endpoints in `src/modules/interactions/interactions.routes.ts` require `a
 
 ---
 
-## 1. Comments & threaded replies (8 endpoints)
+### 1. Comments & threaded replies (8 endpoints)
 
 | Method & Path                                                                                                                 | Purpose                                                                                                                                                        | Path / Query / Body Params                                                                                                                          | Status & `data` Payload                                                          | Error Codes                                                                                                                                         |
 | :---------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -25,7 +25,7 @@ All 24 endpoints in `src/modules/interactions/interactions.routes.ts` require `a
 | `PUT /api/v1/interactions/comments/:commentId`                                                                                | Edit a comment's text (`isEdited` becomes `true`). Restricted to `comment.authorId`.                                                                           | **Path:** `commentId` (`uuid`)<br>**Body** (`updateCommentSchema`): `{ "content": "1..2500 trimmed chars" }`                                        | `200 OK`: Updated comment object                                                 | `400` empty/invalid content; `403` `"You are not authorized to edit this comment"`; `404` `"Comment not found"`                                     |
 | `DELETE /api/v1/interactions/comments/:commentId`                                                                             | Delete a comment and all nested replies (`ON DELETE CASCADE`) and recount `comment_count`/`reply_count`. Allowed for `comment.authorId` or `role === "admin"`. | **Path:** `commentId` (`uuid`)                                                                                                                      | `200 OK`: `null` (`"message": "Comment deleted successfully"`)                   | `403` `"Not authorized to delete this comment"`; `404` `"Comment not found"`                                                                        |
 
-### Request & response example: Create comment (`201 Created`)
+#### Request & response example: Create comment (`201 Created`)
 
 {% tabs %}
 {% tab title="curl" %}
@@ -63,7 +63,7 @@ const res = await fetch(
 {% endtab %}
 {% endtabs %}
 
-### Response example (`201 Created`)
+#### Response example (`201 Created`)
 
 ```json
 {
@@ -95,7 +95,7 @@ const res = await fetch(
 }
 ```
 
-## 2. Reactions on content & comments (4 endpoints)
+### 2. Reactions on content & comments (4 endpoints)
 
 Allowed `reactionType` values (`setReactionSchema` in `src/modules/interactions/dtos/set-reaction.dto.ts`):
 
@@ -108,7 +108,7 @@ Allowed `reactionType` values (`setReactionSchema` in `src/modules/interactions/
 | `POST /api/v1/interactions/comments/:commentId/reaction`   | Comment on a published content item                                         | `{ "reactionType": "love" }`      | `{ "targetId": "<uuid>", "targetType": "COMMENT", "reactionType": "love", "isReacted": true }`           | `400` invalid `reactionType`; `404` `"Content not found"`                          |
 | `DELETE /api/v1/interactions/comments/:commentId/reaction` | Comment (idempotent if no reaction exists)                                  | None                              | `{ "targetId": "<uuid>", "targetType": "COMMENT", "reactionType": null, "isReacted": false }`            | `401` unauthorized                                                                 |
 
-### Request example (`POST /api/v1/interactions/posts/:postId/reaction`)
+#### Request example (`POST /api/v1/interactions/posts/:postId/reaction`)
 
 {% tabs %}
 {% tab title="curl" %}
@@ -137,7 +137,7 @@ await fetch(`${SERVER_URL}/interactions/posts/${contentItemId}/reaction`, {
 {% endtab %}
 {% endtabs %}
 
-## 3. Directed user follows (3 endpoints)
+### 3. Directed user follows (3 endpoints)
 
 Unlike `POST /api/v1/users/:id/follow` (which toggles follow state), these three endpoints provide idempotent explicit follow, unfollow, and status check operations:
 
@@ -147,7 +147,7 @@ Unlike `POST /api/v1/users/:id/follow` (which toggles follow state), these three
 | `DELETE /api/v1/interactions/users/:userId/follow` | Unfollow `:userId`. Idempotent if not following.      | `{ "followerId": "<callerId>", "followingId": "<userId>", "isFollowing": false }` | `400` `"You cannot unfollow yourself"`; `404` `"User not found"` |
 | `GET /api/v1/interactions/users/:userId/follow`    | Check whether the caller currently follows `:userId`. | `{ "isFollowing": true \| false }`                                                | `401` unauthorized                                               |
 
-## 4. Saved content bookmarks (6 endpoints)
+### 4. Saved content bookmarks (6 endpoints)
 
 Prefer the generic `/content/:contentItemId/save` and `/saved-content` endpoints, which support both Posts and Articles:
 
@@ -160,7 +160,7 @@ Prefer the generic `/content/:contentItemId/save` and `/saved-content` endpoints
 | `DELETE /api/v1/interactions/posts/:postId/save`          | Legacy Post-only             | None                                                                                  | `{ "userId": "<uuid>", "postId": "<uuid>", "isSaved": false }`                                                                                                 | `401` unauthorized                                                                       |
 | `GET /api/v1/interactions/saved-posts`                    | Legacy Post-only             | `limit` (`1..100`, default `20`), `cursor` (Base64URL `{ createdAt, postId }`)        | `{ "savedPosts": [{ "postId": "<uuid>", "userId": "<uuid>", "createdAt": "..." }], "nextCursor": "..." \| null }`                                              | `400` `"Invalid saved-Post cursor"`                                                      |
 
-## 5. Content shares (3 endpoints)
+### 5. Content shares (3 endpoints)
 
 | Method & Path                                      | Purpose                                                                                                                                                                                                            | Params / Body                                                                                                                | Status & Response `data`                                                                                                                                  | Error Codes                                                                                                  |
 | :------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------- |
@@ -168,7 +168,7 @@ Prefer the generic `/content/:contentItemId/save` and `/saved-content` endpoints
 | `GET /api/v1/interactions/posts/:postId/shares`    | List cursor-paginated share records for a content item (`:postId` works for both Posts and Articles).                                                                                                              | **Path:** `postId` (`uuid`)<br>**Query:** `limit` (`1..100`, default `20`), `cursor` (Base64URL `{ createdAt, id: number }`) | `200 OK`: `{ "shares": [{ "id": 81, "userId": "<uuid>", "postId": "<uuid>", "platform": "linkedin", "createdAt": "..." }], "nextCursor": "..." \| null }` | `400` `"Limit must be an integer between 1 and 100"` or `"Invalid cursor"`                                   |
 | `GET /api/v1/interactions/posts/:postId/my-shares` | List all share records created by the authenticated caller for `:postId`.                                                                                                                                          | **Path:** `postId` (`uuid`)                                                                                                  | `200 OK`: `[{ "id": 81, "userId": "<uuid>", "postId": "<uuid>", "platform": "linkedin", "createdAt": "..." }]`                                            | `401` unauthorized                                                                                           |
 
-### Request example (`POST /api/v1/interactions/posts/:postId/share`)
+#### Request example (`POST /api/v1/interactions/posts/:postId/share`)
 
 {% tabs %}
 {% tab title="curl" %}
@@ -197,13 +197,13 @@ const res = await fetch(`${SERVER_URL}/interactions/posts/${postId}/share`, {
 {% endtab %}
 {% endtabs %}
 
-## Key decisions & rationale
+### Key decisions & rationale
 
-**Why does `GET /api/v1/interactions/saved-content` return lightweight `{ contentItemId, contentType, userId, createdAt }` references rather than full Post/Article joins?** Because saved content mixes short Posts (which have `post_media` arrays and no title/slug) and long-form Articles (which have titles, slugs, read times, and cover images), returning typed references lets the client hydrate or batch-load the specific card views it needs.
+- **Why does `GET /api/v1/interactions/saved-content` return lightweight `{ contentItemId, contentType, userId, createdAt }` references rather than full Post/Article joins?** Because saved content mixes short Posts (which have `post_media` arrays and no title/slug) and long-form Articles (which have titles, slugs, read times, and cover images), returning typed references lets the client hydrate or batch-load the specific card views it needs.
 
-## Gotchas & edge cases
+### Gotchas & edge cases
 
-**`GET /api/v1/interactions/comments/:commentId/detail` vs. `GET /api/v1/interactions/comments/:postId`:** Because `GET /api/v1/interactions/comments/:postId` is registered for listing top-level comments on a post/content item, fetching a single comment by its own UUID uses the `/detail` suffix (`GET /api/v1/interactions/comments/:commentId/detail`).
+- **`GET /api/v1/interactions/comments/:commentId/detail` vs. `GET /api/v1/interactions/comments/:postId`:** Because `GET /api/v1/interactions/comments/:postId` is registered for listing top-level comments on a post/content item, fetching a single comment by its own UUID uses the `/detail` suffix (`GET /api/v1/interactions/comments/:commentId/detail`).
 
 ## Related
 

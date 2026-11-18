@@ -14,7 +14,7 @@ Short-form Posts (`/api/v1/posts`) have no title, subtitle, or slug. They store 
 
 ---
 
-## 1. `GET /api/v1/posts/public/:id/preview`
+### 1. `GET /api/v1/posts/public/:id/preview`
 
 Retrieve public Open Graph metadata for a **published** Post (`PostsController.getPostPreview`). Draft and scheduled Posts return `404 Not Found`.
 
@@ -22,7 +22,7 @@ Retrieve public Open Graph metadata for a **published** Post (`PostsController.g
 - **Cache-Control:** `public, max-age=60, s-maxage=300, stale-while-revalidate=600`
 - **Path parameters:** `id` (`uuid`, required)
 
-### Request example
+#### Request example
 
 {% tabs %}
 {% tab title="curl" %}
@@ -41,7 +41,7 @@ const res = await fetch(`${SERVER_URL}/posts/public/${postId}/preview`);
 {% endtab %}
 {% endtabs %}
 
-### Response example (`200 OK`)
+#### Response example (`200 OK`)
 
 ```json
 {
@@ -69,7 +69,7 @@ const res = await fetch(`${SERVER_URL}/posts/public/${postId}/preview`);
 }
 ```
 
-### Status codes & errors
+#### Status codes & errors
 
 | Status | `message`                             | Cause                                          |
 | :----- | :------------------------------------ | :--------------------------------------------- |
@@ -77,9 +77,9 @@ const res = await fetch(`${SERVER_URL}/posts/public/${postId}/preview`);
 | `400`  | `"Invalid Post ID"`                   | `:id` is not a valid UUID.                     |
 | `404`  | `"Post not found"`                    | Missing, draft, scheduled, or an Article UUID. |
 
-## 2. `GET /api/v1/posts` & `GET /api/v1/posts/:id`
+### 2. `GET /api/v1/posts` & `GET /api/v1/posts/:id`
 
-### `GET /api/v1/posts` (Paginated Feed)
+#### `GET /api/v1/posts` (Paginated Feed)
 
 - **Auth required:** `Bearer` access JWT
 - **Query parameters:**
@@ -174,19 +174,19 @@ const res = await fetch(`${SERVER_URL}/posts?limit=10`, {
 }
 ```
 
-### `GET /api/v1/posts/:id` (Single Post)
+#### `GET /api/v1/posts/:id` (Single Post)
 
 - **Auth required:** `Bearer` access JWT
 - **Visibility:** Published Posts are visible to all authenticated users; draft and scheduled Posts are visible only when `req.user.id === post.authorId` (`404` otherwise).
 - **Response (`200 OK`):** Returns the single Post object under `data` (includes `scheduledAt` and `version`; note that `author` on single Post lookup contains `{ id, username, fullname, profileImageUrl }` **without** `isFollowingByMe`).
 
-## 3. `POST /api/v1/posts/create` & `PUT /api/v1/posts/:id`
+### 3. `POST /api/v1/posts/create` & `PUT /api/v1/posts/:id`
 
 Create or update a Post (`PostsController.createPost`, `PostsController.updatePost`). Supports both `application/json` and `multipart/form-data`.
 
 - **Auth required:** `Bearer` access JWT (for `PUT /:id`, caller must be `post.authorId`)
 
-### Body & multipart fields (`CreatePostSchema` & `updatePostSchema`)
+#### Body & multipart fields (`CreatePostSchema` & `updatePostSchema`)
 
 | Field                     | Create (`POST /create`)                             | Update (`PUT /:id`)               | Type & Validation Rules                                                                                                                              |
 | :------------------------ | :-------------------------------------------------- | :-------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -197,7 +197,7 @@ Create or update a Post (`PostsController.createPost`, `PostsController.updatePo
 | `media` (multipart files) | Optional (`0..5` files)                             | Optional (kept + added `<= 5`)    | Up to 5 image files (`<= 5 MB` each, `.jpg`/`.jpeg`/`.png`/`.gif`/`.webp`).                                                                          |
 | `removeMediaIds`          | Not applicable                                      | Optional (`0..5` UUIDs)           | Array of `post_media.id` UUIDs (**not** Cloudinary `publicId` strings) to remove during update.                                                      |
 
-### Request examples (JSON & Multipart)
+#### Request examples (JSON & Multipart)
 
 {% tabs %}
 {% tab title="curl (JSON Create)" %}
@@ -252,7 +252,7 @@ const res = await fetch(`${SERVER_URL}/posts/${postId}`, {
 {% endtab %}
 {% endtabs %}
 
-### Status codes & errors (`POST /create` & `PUT /:id`)
+#### Status codes & errors (`POST /create` & `PUT /:id`)
 
 | Status        | `message`                                                               | Cause                                                       |
 | :------------ | :---------------------------------------------------------------------- | :---------------------------------------------------------- |
@@ -265,7 +265,7 @@ const res = await fetch(`${SERVER_URL}/posts/${postId}`, {
 | `403`         | `"You are not authorized to edit this Post"`                            | Caller is not `post.authorId`.                              |
 | `409`         | `"Post was modified by another request. Please refresh and try again."` | Optimistic concurrency `version` mismatch on `PUT /:id`.    |
 
-## 4. `DELETE /api/v1/posts/:id`, `POST /api/v1/posts/:id/like` & `POST /api/v1/posts/:id/share`
+### 4. `DELETE /api/v1/posts/:id`, `POST /api/v1/posts/:id/like` & `POST /api/v1/posts/:id/share`
 
 | Method & Path                  | Auth                      | Request Body                                                                                           | `200 OK` Response `data`                                                                                   | Error Codes                                                                    |
 | :----------------------------- | :------------------------ | :----------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------- |
@@ -273,7 +273,7 @@ const res = await fetch(`${SERVER_URL}/posts/${postId}`, {
 | `POST /api/v1/posts/:id/like`  | `Bearer` JWT              | None                                                                                                   | `{ "status": "liked" \| "unliked" }` (`"message": "Post liked"` or `"Post unliked"`)                       | `404` `"Content not found"` (if missing or unpublished)                        |
 | `POST /api/v1/posts/:id/share` | `Bearer` JWT              | `{ "platform"?: "x" \| "twitter" \| "facebook" \| "linkedin" \| "generic" }` (defaults to `"generic"`) | `{ "url": "https://twitter.com/intent/tweet?...", "platform": "x" }` (`"message": "Share link generated"`) | `404` `"Post not found"` (if missing or unpublished)                           |
 
-### Request example (`POST /api/v1/posts/:id/share`)
+#### Request example (`POST /api/v1/posts/:id/share`)
 
 {% tabs %}
 {% tab title="curl" %}
@@ -302,13 +302,13 @@ const res = await fetch(`${SERVER_URL}/posts/${postId}/share`, {
 {% endtab %}
 {% endtabs %}
 
-## Key decisions & rationale
+### Key decisions & rationale
 
-**Why does `PUT /api/v1/posts/:id` take `removeMediaIds` (`post_media.id` UUIDs) instead of replacing the entire media array?** Retaining existing images by default and removing specific attachments by their database UUID means the client never has to re-upload or resend Cloudinary `publicId` strings during text edits.
+- **Why does `PUT /api/v1/posts/:id` take `removeMediaIds` (`post_media.id` UUIDs) instead of replacing the entire media array?** Retaining existing images by default and removing specific attachments by their database UUID means the client never has to re-upload or resend Cloudinary `publicId` strings during text edits.
 
-## Gotchas & edge cases
+### Gotchas & edge cases
 
-**Supported share platforms in `posts.service.ts` vs. `articles.service.ts`:** `postService.sharePost` (`src/modules/posts/posts.service.ts`) builds intent URLs for `"twitter"`, `"x"`, `"facebook"`, and `"linkedin"`, and returns the canonical `${CLIENT_URL}/posts/${postId}` URL for any other platform string **without throwing an error**. By contrast, `articleService.shareArticle` validates against a fixed **11-platform allowlist** and throws `400 Bad Request` on unknown platform names.
+- **Supported share platforms in `posts.service.ts` vs. `articles.service.ts`:** `postService.sharePost` (`src/modules/posts/posts.service.ts`) builds intent URLs for `"twitter"`, `"x"`, `"facebook"`, and `"linkedin"`, and returns the canonical `${CLIENT_URL}/posts/${postId}` URL for any other platform string **without throwing an error**. By contrast, `articleService.shareArticle` validates against a fixed **11-platform allowlist** and throws `400 Bad Request` on unknown platform names.
 
 ## Related
 

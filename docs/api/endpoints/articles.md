@@ -14,7 +14,7 @@ Long-form Articles (`/api/v1/articles`) require a `title` (`5..200` chars), main
 
 ---
 
-## 1. `GET /api/v1/articles/public/:slug/preview`
+### 1. `GET /api/v1/articles/public/:slug/preview`
 
 Retrieve public Open Graph metadata for a **published** Article using its `slug` (`ArticlesController.getArticlePreview`).
 
@@ -22,7 +22,7 @@ Retrieve public Open Graph metadata for a **published** Article using its `slug`
 - **Cache-Control:** `public, max-age=60, s-maxage=300, stale-while-revalidate=600`
 - **Path parameters:** `slug` (`string`, `1..250` chars)
 
-### Request example
+#### Request example
 
 {% tabs %}
 {% tab title="curl" %}
@@ -41,7 +41,7 @@ const res = await fetch(`${SERVER_URL}/articles/public/${slug}/preview`);
 {% endtab %}
 {% endtabs %}
 
-### Response example (`200 OK`)
+#### Response example (`200 OK`)
 
 ```json
 {
@@ -72,7 +72,7 @@ const res = await fetch(`${SERVER_URL}/articles/public/${slug}/preview`);
 }
 ```
 
-### Status codes & errors
+#### Status codes & errors
 
 | Status | `message`                                | Cause                              |
 | :----- | :--------------------------------------- | :--------------------------------- |
@@ -80,7 +80,7 @@ const res = await fetch(`${SERVER_URL}/articles/public/${slug}/preview`);
 | `400`  | `"Invalid Article slug"`                 | `:slug` violates the slug pattern. |
 | `404`  | `"Article not found"`                    | Missing, draft, or scheduled.      |
 
-## 2. `GET /api/v1/articles`, `GET /api/v1/articles/:slug` & `GET /api/v1/articles/id/:id`
+### 2. `GET /api/v1/articles`, `GET /api/v1/articles/:slug` & `GET /api/v1/articles/id/:id`
 
 | Endpoint                      | Purpose                                      | Parameters                                                                                                  | Visibility Rule                                                                                 | Response `data` Shape                                                                                                       |
 | :---------------------------- | :------------------------------------------- | :---------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
@@ -88,7 +88,7 @@ const res = await fetch(`${SERVER_URL}/articles/public/${slug}/preview`);
 | `GET /api/v1/articles/:slug`  | Fetch single Article by public URL slug.     | **Path:** `slug` (`1..250` chars)                                                                           | Published visible to all; draft/scheduled visible only to `article.authorId` (`404` otherwise). | Single Article object (Note: `isFollowingByMe` is a top-level boolean alongside `author`).                                  |
 | `GET /api/v1/articles/id/:id` | Fetch single Article by database UUID.       | **Path:** `id` (`uuid`)                                                                                     | Same as `/:slug`.                                                                               | Identical to `GET /api/v1/articles/:slug`.                                                                                  |
 
-### Single Article response example (`GET /api/v1/articles/:slug` or `/id/:id`)
+#### Single Article response example (`GET /api/v1/articles/:slug` or `/id/:id`)
 
 {% tabs %}
 {% tab title="curl" %}
@@ -167,13 +167,13 @@ const res = await fetch(
 }
 ```
 
-## 3. `POST /api/v1/articles/create` & `PUT /api/v1/articles/:id`
+### 3. `POST /api/v1/articles/create` & `PUT /api/v1/articles/:id`
 
 Create or update a long-form Article (`ArticlesController.createArticle`, `ArticlesController.updateArticle`). Supports `application/json` and `multipart/form-data`.
 
 - **Auth required:** `Bearer` access JWT (for `PUT /:id`, caller must be `article.authorId`)
 
-### Body & multipart fields (`CreateArticleSchema` & `UpdateArticleSchema`)
+#### Body & multipart fields (`CreateArticleSchema` & `UpdateArticleSchema`)
 
 | Field                         | Create (`POST /create`)                                            | Update (`PUT /:id`)                                                                                    | Type & Validation Rules                                                                                                                                                                                       |
 | :---------------------------- | :----------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -190,7 +190,7 @@ Create or update a long-form Article (`ArticlesController.createArticle`, `Artic
 | `coverImageCredit`            | Optional / Nullable                                                | Optional / Nullable                                                                                    | Trimmed string max `300` chars. Cannot be updated on `PUT` if no cover image exists.                                                                                                                          |
 | `removeCoverImage`            | Not applicable                                                     | Optional (`boolean`)                                                                                   | Set `true` to remove the existing cover image and enqueue its Cloudinary `publicId` for deletion. Cannot be `true` in the same request that uploads a new `coverImage` file.                                  |
 
-### Request examples
+#### Request examples
 
 {% tabs %}
 {% tab title="curl (JSON Create)" %}
@@ -252,7 +252,7 @@ const res = await fetch(`${SERVER_URL}/articles/create`, {
 {% endtab %}
 {% endtabs %}
 
-### Status codes & errors (`POST /create` & `PUT /:id`)
+#### Status codes & errors (`POST /create` & `PUT /:id`)
 
 | Status        | `message`                                                                       | Cause                                                                                                 |
 | :------------ | :------------------------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------- |
@@ -265,7 +265,7 @@ const res = await fetch(`${SERVER_URL}/articles/create`, {
 | `409`         | `"An Article with this slug already exists"`                                    | Duplicate slug in `articles`.                                                                         |
 | `409`         | `"Article was modified by another request. Please refresh and try again."`      | Optimistic concurrency `version` conflict on `PUT /:id`.                                              |
 
-## 4. `DELETE /api/v1/articles/:id`, `POST /api/v1/articles/:id/like` & `POST /api/v1/articles/:id/share`
+### 4. `DELETE /api/v1/articles/:id`, `POST /api/v1/articles/:id/like` & `POST /api/v1/articles/:id/share`
 
 | Method & Path                     | Auth                      | Request Body                                                                                                                                                                                                                           | `200 OK` Response `data`                                                                                                                     | Error Codes                                                                          |
 | :-------------------------------- | :------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------- |
@@ -273,7 +273,7 @@ const res = await fetch(`${SERVER_URL}/articles/create`, {
 | `POST /api/v1/articles/:id/like`  | `Bearer` JWT              | None                                                                                                                                                                                                                                   | `{ "status": "liked" \| "unliked" }` (`"message": "Article liked"` or `"Article unliked"`)                                                   | `404` `"Article not found"` (if missing or unpublished)                              |
 | `POST /api/v1/articles/:id/share` | `Bearer` JWT              | `{ "platform"?: string }` — must be one of: `"linkedin"`, `"x"`, `"twitter"` (normalized to `"x"`), `"whatsapp"`, `"facebook"`, `"reddit"`, `"telegram"`, `"bluesky"`, `"pinterest"`, `"email"`, `"generic"` (defaults to `"generic"`) | `{ "url": "https://www.linkedin.com/sharing/share-offsite/?url=...", "platform": "linkedin" }` (`"message": "Article share link generated"`) | `400` `"Unsupported sharing platform: <platform>"`; `404` `"Article not found"`      |
 
-### Request example (`POST /api/v1/articles/:id/share`)
+#### Request example (`POST /api/v1/articles/:id/share`)
 
 {% tabs %}
 {% tab title="curl" %}
@@ -302,13 +302,13 @@ const res = await fetch(`${SERVER_URL}/articles/${articleId}/share`, {
 {% endtab %}
 {% endtabs %}
 
-## Key decisions & rationale
+### Key decisions & rationale
 
-**Why does `articleService.likeArticle` and `shareArticle` call `this.getPublishedArticle(articleId, userId)` first?** Because `getArticleById` allows an Article owner to read their own draft or scheduled Article, `getPublishedArticle` explicitly verifies `article.status === "published"` (`src/modules/articles/articles.service.ts`) so an author cannot accidentally like or share their own unpublished draft.
+- **Why does `articleService.likeArticle` and `shareArticle` call `this.getPublishedArticle(articleId, userId)` first?** Because `getArticleById` allows an Article owner to read their own draft or scheduled Article, `getPublishedArticle` explicitly verifies `article.status === "published"` (`src/modules/articles/articles.service.ts`) so an author cannot accidentally like or share their own unpublished draft.
 
 ## Gotchas & edge cases
 
-**Replacing a cover image does not inherit the previous image's `altText` or `credit`:** In `ArticleCommandService.updateArticle` (`src/modules/articles/services/article-command.service.ts`), when a new `coverImage` file is uploaded, `altText` and `credit` are taken from the current request (`data.coverImageAltText ?? null`, `data.coverImageCredit ?? null`). Send the new `coverImageAltText` and `coverImageCredit` alongside the replacement file.
+- **Replacing a cover image does not inherit the previous image's `altText` or `credit`:** In `ArticleCommandService.updateArticle` (`src/modules/articles/services/article-command.service.ts`), when a new `coverImage` file is uploaded, `altText` and `credit` are taken from the current request (`data.coverImageAltText ?? null`, `data.coverImageCredit ?? null`). Send the new `coverImageAltText` and `coverImageCredit` alongside the replacement file.
 
 ## Related
 

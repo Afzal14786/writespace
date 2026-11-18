@@ -219,15 +219,15 @@ Emitted immediately after every `notification.created` or `notification.updated`
 }
 ```
 
-## Key decisions & rationale
+### Key decisions & rationale
 
-**Why derive the room name exclusively from `socket.data.authenticatedUser.id`?** Clients cannot send a `"join-room"` event or choose which user ID to subscribe to. `io.on("connection")` joins `user:${user.id}` using the verified JWT identity (`src/modules/notification/realtime/notification-socket.server.ts`), and `NotificationRealtimeHandler.deliver` double-checks `notification.recipientUserId === delivery.recipientUserId` before emitting.
+- **Why derive the room name exclusively from `socket.data.authenticatedUser.id`?** Clients cannot send a `"join-room"` event or choose which user ID to subscribe to. `io.on("connection")` joins `user:${user.id}` using the verified JWT identity (`src/modules/notification/realtime/notification-socket.server.ts`), and `NotificationRealtimeHandler.deliver` double-checks `notification.recipientUserId === delivery.recipientUserId` before emitting.
 
-## Gotchas & edge cases
+### Gotchas & edge cases
 
-**REST inbox mutations (`PATCH /:id/read`, `POST /read-all`, `POST /:id/dismiss`, `DELETE /:id`) do NOT emit Socket.IO events:** `NotificationInboxService` (`src/modules/notification/services/notification-inbox.service.ts`) mutates PostgreSQL and returns the updated state in the HTTP response without emitting a Socket.IO event. The client tab performing the mutation should update its local state from the REST response.
+- **REST inbox mutations (`PATCH /:id/read`, `POST /read-all`, `POST /:id/dismiss`, `DELETE /:id`) do NOT emit Socket.IO events:** `NotificationInboxService` (`src/modules/notification/services/notification-inbox.service.ts`) mutates PostgreSQL and returns the updated state in the HTTP response without emitting a Socket.IO event. The client tab performing the mutation should update its local state from the REST response.
 
-**Token expiration on long-lived connections:** `io.use(...)` validates the JWT and session at handshake time. If the socket disconnects and reconnects after 15 minutes (`JWT_ACCESS_EXPIRE`), the reconnection handshake will fail with `"Invalid or expired access token."` unless the client updates `socket.auth = { token: latestAccessToken }` whenever it refreshes its access token.
+- **Token expiration on long-lived connections:** `io.use(...)` validates the JWT and session at handshake time. If the socket disconnects and reconnects after 15 minutes (`JWT_ACCESS_EXPIRE`), the reconnection handshake will fail with `"Invalid or expired access token."` unless the client updates `socket.auth = { token: latestAccessToken }` whenever it refreshes its access token.
 
 ## Related
 
