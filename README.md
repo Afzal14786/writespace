@@ -1,6 +1,6 @@
 <div align="center">
   <img
-    src="docs/assets/banners/writespace-readme.png"
+    src="brand/writespace-logo-on-dark.png"
     width="100%"
     alt="Writespace — Social Blogging Platform"
   />
