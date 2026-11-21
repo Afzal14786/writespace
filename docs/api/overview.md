@@ -4,6 +4,8 @@ description: First-party scope, base URLs, content types, response envelopes, an
 
 # API Overview & First-Party Scope
 
+![First-Party API Reference section banner](../assets/banners/api.svg)
+
 > **Scope:** This API is first-party only. It is consumed exclusively
 > by the Writespace web/native client (CLIENT_URL). It is not a
 > public integration surface and behavior may change without a
@@ -67,7 +69,7 @@ All JSON API controllers wrap successful responses using `ApiResponse<T>` (`src/
 | `/api/v1/notifications`, `/api/v1/notification-preferences` | `src/modules/notification/notification*.routes.ts` | [Notification & Preference](./endpoints/notifications.md) Endpoints |
 
 **Not documented in v1**  
-AI endpoints exist at `/api/v1/ai/*` but are not documented in v1 — see [modules/ai](../modules/ai.md).  
+AI endpoints exist at `/api/v1/ai/*` but are not documented in v1 — see [modules/ai](../modules/ai.md).
 
 ## Key decisions & rationale
 

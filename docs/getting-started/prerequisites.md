@@ -4,6 +4,8 @@ description: Required runtime versions, database engines, container tooling, and
 
 # Prerequisites
 
+![Getting Started section banner](../assets/banners/getting-started.svg)
+
 > **Purpose:** List every software dependency and external credential required before installing and booting the Writespace backend.
 > **Audience:** Internal developers setting up a development machine.
 > **Prerequisites:** Familiarity with Git, terminal commands, PostgreSQL, and Node.js or Docker.

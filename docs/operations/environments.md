@@ -4,6 +4,8 @@ description: Environment configuration differences between Local Development and
 
 # Environments (Local vs. OCI Single-VM)
 
+![Operations and Runbooks section banner](../assets/banners/operations.svg)
+
 > **INTENDED — not yet running in production.**
 > Derived from `docker-compose.prod.yml` plus the planned single-VM Oracle Cloud Always Free deployment (Path A). Verify against the live host after first deploy.
 

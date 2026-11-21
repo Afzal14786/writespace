@@ -4,6 +4,8 @@ description: Execution model of the Writespace Node.js backend, covering single-
 
 # Backend Execution Model
 
+![Backend Infrastructure section banner](../assets/banners/backend.svg)
+
 > **Purpose:** Explain how the Writespace Node.js process executes HTTP requests, WebSocket connections, BullMQ workers, and database/Redis connection pools concurrently.
 > **Audience:** Internal backend developers and operations maintainers.
 > **Prerequisites:** Read [Architecture Overview (C4 L1 & L2)](../architecture/overview.md) and [Entry Points & Server Lifecycle](../codebase/entry-points.md).

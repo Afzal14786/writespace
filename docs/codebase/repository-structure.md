@@ -4,6 +4,8 @@ description: Annotated directory tree of the Writespace repository, explaining w
 
 # Repository Structure
 
+![Codebase Guide section banner](../assets/banners/codebase.svg)
+
 > **Purpose:** Provide an annotated map of the repository layout so developers know where configuration, database schemas, feature modules, shared utilities, and build artifacts live.
 > **Audience:** Internal backend developers onboarding to the repository.
 > **Prerequisites:** Read [Project Tour](../getting-started/project-tour.md).

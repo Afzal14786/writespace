@@ -4,6 +4,8 @@ description: Core mental model of the Writespace backend, explaining how unified
 
 # System Mental Model
 
+![Core Concepts section banner](../assets/banners/concepts.svg)
+
 > **Purpose:** Establish the foundational mental model required to read, debug, and extend the Writespace backend without breaking cross-module invariants.
 > **Audience:** Internal backend developers and first-party client integrators.
 > **Prerequisites:** Read [Writespace Engineering Documentation](../README.md) and [Project Tour](../getting-started/project-tour.md).
