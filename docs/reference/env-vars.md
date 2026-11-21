@@ -4,6 +4,8 @@ description: Single-source reference table for all 92 environment variables vali
 
 # Environment Variables
 
+![Engineering Reference section banner](../assets/banners/reference.svg)
+
 > **Purpose:** Provide the single canonical reference for every environment variable read by Writespace at runtime, during Drizzle migrations, and inside Docker Compose.
 > **Audience:** Internal backend developers and operations maintainers.
 > **Prerequisites:** Read [Configuration & Environment Profiles](../getting-started/configuration.md).
