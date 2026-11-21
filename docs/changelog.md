@@ -115,3 +115,26 @@ _Phase 2 Batch 3 — all files Added; no modifications(except those files who ar
 | **Added** | `operations/backup-and-recovery.md`      | Authored nightly `pg_dump -Fc` backup script, tested `pg_restore` verification commands, Redis AOF vs. RDB rationale, and PostgreSQL outbox/reconciliation replay behavior.                                                          |
 
 **STOP — Phase 3, Batch 1 (`security/*` and `operations/*.md`) is complete.**
+
+# Phase 3 Batch 2 — Changelog
+
+| Action | File                                             | Summary                                                                                                                                                                                                                                                 |
+| ------ | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Added  | `operations/runbooks/README.md`                  | Command-first incident runbook directory with one-line triage snapshot script and INTENDED Path A banner.                                                                                                                                               |
+| Added  | `operations/runbooks/first-deploy.md`            | Complete OCI Ampere A1 first-deploy runbook and pre-deploy checklist seeded from every Q5 TODO, dual firewall setup, OCI capacity note, and prominent warning to set `OUTBOX_PROCESSING_ENABLED=true` after migrations (Condition 3).                   |
+| Added  | `operations/runbooks/outbox-stalled.md`          | Triage SQL and recovery procedures for disabled outbox flag, Redis outage/OOM, expired `PROCESSING` leases, and safe replay of `FAILED` rows.                                                                                                           |
+| Added  | `operations/runbooks/delivery-reconciliation.md` | Triage SQL and safe recovery procedures for `unknown`, `dead_lettered`, `outbox_event_failed`, and `reconciliation_attempt_count >= 5` deliveries, including the `(delivery_id, attempt_number)` replay gotcha.                                         |
+| Added  | `operations/runbooks/db-pool-exhaustion.md`      | `pg_stat_activity` and `pg_blocking_pids` diagnostics, backend termination commands, and `NOTIFICATION_WORKER_CONCURRENCY` vs. `DB_POOL_MAX` tuning.                                                                                                    |
+| Added  | `reference/env-vars.md`                          | Single-source table of all 92 environment variables (`src/config/env.ts`, `drizzle.config.ts`, Compose), resolved `PORT=8000` note (Condition 2), inline Pending notes on all 8 missing outbox/delivery vars (Condition 3), and v2 pointers on AI vars. |
+| Added  | `reference/cli-commands.md`                      | Reference for all verified `package.json` scripts, `scripts/seed.sh`, and local/Path A Docker Compose commands.                                                                                                                                         |
+| Added  | `reference/config-files.md`                      | Reference for all 13 root configuration files (`package.json`, `tsconfig*.json`, `eslint.config.mjs`, `.prettierrc`, `nodemon.json`, `drizzle.config.ts`, `Dockerfile`, `docker-compose*.yml`, `.dockerignore`, `.gitignore`, `.env.example`).          |
+| Added  | `reference/dependencies.md`                      | Inventory of runtime and development dependencies (retaining `@google/genai` with its v2 stub note), native ARM64 `@resvg/resvg-js` gotcha, and local license audit snippet.                                                                            |
+| Added  | `reference/limitations-and-roadmap.md`           | Full inventory of v1 deferred features (including the AI v2 planned bullet, admin panel, analytics, APM, CI/CD, staging, HA, PgBouncer, offsite backup automation) and 8 verified codebase limitations.                                                 |
+| Added  | `changelog.md`                                   | Root documentation changelog tracking the clean-slate v1.0.0 (`12bc4d7`) documentation build across Phases 1–3.                                                                                                                                         |
+
+## Related
+
+- [Writespace Engineering Documentation](README.md)
+- [API Changelog](api/changelog.md)
+- [ADR Index](decisions/README.md)
+- [Known Limitations & v1 Deferred Roadmap](reference/limitations-and-roadmap.md)
