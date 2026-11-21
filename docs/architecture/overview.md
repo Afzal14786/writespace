@@ -4,6 +4,8 @@ description: C4 Level 1 System Context and Level 2 Container architecture for th
 
 # Architecture Overview (C4 L1 & L2)
 
+![System Architecture section banner](../assets/banners/architecture.svg)
+
 > **Purpose:** Illustrate Writespace's external system boundaries (C4 Level 1) and internal runtime containers and data stores (C4 Level 2).
 > **Audience:** Internal backend developers, client integrators, and operations maintainers.
 > **Prerequisites:** Read [System Mental Model](../concepts/overview.md).
