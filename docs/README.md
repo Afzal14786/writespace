@@ -4,6 +4,8 @@ description: Canonical engineering documentation for the Writespace backend plat
 
 # Writespace Engineering Documentation
 
+![Writespace Engineering Documentation banner](assets/banners/home.svg)
+
 > **Purpose:** Orient developers, first-party client integrators, and operators to the Writespace backend codebase, architecture, and operational workflows.
 > **Audience:** 1) Internal backend developers, 2) First-party web/native client developers, 3) Operations maintainers.
 > **Prerequisites:** None. Start with [5-Minute Quickstart](getting-started/quickstart.md) to boot the stack locally.
