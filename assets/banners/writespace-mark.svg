@@ -1,7 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="ws-mark-title ws-mark-desc">
-  <title id="ws-mark-title">Writespace Monogram Mark</title>
-  <desc id="ws-mark-desc">Geometric Writespace monogram featuring a minimal white W paired with a terracotta editor cursor bar on a dark slate rounded square.</desc>
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="#14171F" stroke="#2B3242" stroke-width="2" />
-  <polyline points="12,20 19.5,44 28,27 36.5,44 44,20" fill="none" stroke="#F4F2ED" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round" />
-  <rect x="48.5" y="34" width="4.5" height="11" rx="1.5" fill="#C86A50" />
-</svg>
