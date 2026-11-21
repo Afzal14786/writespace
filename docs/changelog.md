@@ -98,3 +98,20 @@
 ---
 
 _Phase 2 Batch 3 — all files Added; no modifications(except those files who are not created earlier for reference) and delete `docs/reference/documentation-changelog.md` because this is the duplicate one of `changelog.md` file_
+
+## Phase 3 Batch 1 — Changelog
+
+| Action    | File                                     | Summary                                                                                                                                                                                                                              |
+| :-------- | :--------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Added** | `security/threat-model.md`               | Documented trust boundaries (including the Path A internal-only Postgres/Redis network security control), 10-row threat/mitigation matrix mapped to source files, and v1 residual risks.                                             |
+| **Added** | `security/secrets-management.md`         | Cataloged all secret environment variables, rotation impacts, cryptographic primitives (`bcryptjs` 12 rounds, pinned `HS256`, SHA-256 refresh/reset tokens, HMAC-SHA256 OTPs, `timingSafeEqual`), and `openssl` generation commands. |
+| **Added** | `security/data-protection.md`            | Documented TLS/cookie flags, `helmet` + CORS + `requireTrustedOriginForCookieAuth`, Zod validation, raster-only Cloudinary uploads, HTML/URL escaping (`escapeHtml`, `safeEmailUrl`), and SMTP header stripping.                     |
+| **Added** | `security/dependency-and-vuln-policy.md` | Documented manual `npm audit` / `npm outdated` commands, `package-lock.json` + `--omit=dev` Docker build hygiene, and solo-maintainer remediation SLAs.                                                                              |
+| **Added** | `operations/environments.md`             | Compared Local Dev vs. OCI Ampere A1 Path A with the mandatory `INTENDED` banner, OCI dual-layer firewall commands (NSG + `iptables`), and proposed host Nginx proxy config.                                                         |
+| **Added** | `operations/ci-cd.md`                    | Documented manual build/deploy workflow, Diagram #23 (`Multi-Arch Buildx & Manual SSH Release Workflow (Path A)`), `docker buildx --platform linux/amd64,linux/arm64` command, and the `drizzle-kit` `devDependencies` gotcha.       |
+| **Added** | `operations/release-process.md`          | Command-first release tagging, pre-deploy `pg_dump`, migration, `--no-deps api` cutover, and code-only vs. DB-migration rollback procedures.                                                                                         |
+| **Added** | `operations/observability.md`            | Documented v1 Docker logs, Zario `logs/combined.log`, `/health` probe, and direct PostgreSQL/Redis diagnostic queries (noting metrics/APM/analytics are deferred).                                                                   |
+| **Added** | `operations/performance-and-scaling.md`  | Defined the ~12 GB OCI VM memory budget table (`mem_limit`, `shared_buffers`, Redis `noeviction`), `DB_POOL_MAX` vs. `NOTIFICATION_WORKER_CONCURRENCY` tuning, single-VM SPOF limitations, and Path A → Path B cutover steps.        |
+| **Added** | `operations/backup-and-recovery.md`      | Authored nightly `pg_dump -Fc` backup script, tested `pg_restore` verification commands, Redis AOF vs. RDB rationale, and PostgreSQL outbox/reconciliation replay behavior.                                                          |
+
+**STOP — Phase 3, Batch 1 (`security/*` and `operations/*.md`) is complete.**
