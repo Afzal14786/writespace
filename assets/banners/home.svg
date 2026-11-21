@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 260" width="1200" height="260" role="img" aria-labelledby="banner-home-title banner-home-desc">
+  <title id="banner-home-title">Writespace Engineering Documentation Banner</title>
+  <desc id="banner-home-desc">Header banner for the Writespace engineering documentation landing page showing the platform title, subtitle, and a minimal editorial-architecture schematic.</desc>
+  <defs>
+    <linearGradient id="bg-home" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#11141B" />
+      <stop offset="55%" stop-color="#181D27" />
+      <stop offset="100%" stop-color="#131720" />
+    </linearGradient>
+    <pattern id="grid-home" width="32" height="32" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#2A3242" />
+    </pattern>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1199" height="259" rx="12" fill="url(#bg-home)" stroke="#252C38" stroke-width="1" />
+  <rect x="700" y="1" width="499" height="195" fill="url(#grid-home)" opacity="0.65" />
+
+  <rect x="56" y="48" width="28" height="3" rx="1.5" fill="#C86A50" />
+  <text x="96" y="54" fill="#9BA3B0" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="600" letter-spacing="2">ENGINEERING DOCUMENTATION</text>
+  <text x="56" y="110" fill="#F4F2ED" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, &#39;Segoe UI&#39;, Inter, Roboto, sans-serif" font-size="42" font-weight="600" letter-spacing="-0.6">Writespace</text>
+  <text x="56" y="148" fill="#A5AEBC" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, &#39;Segoe UI&#39;, Inter, Roboto, sans-serif" font-size="18" font-weight="400">Developer publishing platform — architecture, domain model, first-party APIs &amp; operations.</text>
+
+  <g transform="translate(830, 34)">
+    <rect x="0" y="6" width="170" height="122" rx="8" fill="#141821" stroke="#343E52" stroke-width="1.2" />
+    <line x1="18" y1="28" x2="96" y2="28" stroke="#D8DCE3" stroke-width="2.5" stroke-linecap="round" />
+    <line x1="18" y1="44" x2="144" y2="44" stroke="#47536B" stroke-width="2" stroke-linecap="round" />
+    <line x1="18" y1="56" x2="128" y2="56" stroke="#47536B" stroke-width="2" stroke-linecap="round" />
+    <rect x="18" y="72" width="134" height="40" rx="5" fill="#11141B" stroke="#283040" stroke-width="1" />
+    <line x1="30" y1="87" x2="88" y2="87" stroke="#C86A50" stroke-width="2" stroke-linecap="round" />
+    <line x1="30" y1="99" x2="118" y2="99" stroke="#6E7CA8" stroke-width="2" stroke-linecap="round" />
+
+    <line x1="170" y1="44" x2="216" y2="44" stroke="#3A4458" stroke-width="1.2" stroke-dasharray="4 3" />
+    <line x1="170" y1="92" x2="216" y2="92" stroke="#3A4458" stroke-width="1.2" stroke-dasharray="4 3" />
+
+    <rect x="216" y="22" width="96" height="42" rx="6" fill="#141821" stroke="#3A4458" stroke-width="1.2" />
+    <circle cx="232" cy="43" r="3.5" fill="#C86A50" />
+    <text x="244" y="47" fill="#A5AEBC" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11">outbox</text>
+
+    <rect x="216" y="74" width="96" height="42" rx="6" fill="#141821" stroke="#3A4458" stroke-width="1.2" />
+    <circle cx="232" cy="95" r="3.5" fill="#6E7CA8" />
+    <text x="244" y="99" fill="#A5AEBC" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11">api/v1</text>
+  </g>
+
+  <line x1="1" y1="196" x2="1199" y2="196" stroke="#232A36" stroke-width="1" />
+  <g transform="translate(56, 214) scale(0.42)">
+    <rect x="2" y="2" width="60" height="60" rx="14" fill="#14171F" stroke="#2B3242" stroke-width="2" />
+    <polyline points="12,20 19.5,44 28,27 36.5,44 44,20" fill="none" stroke="#F4F2ED" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round" />
+    <rect x="48.5" y="34" width="4.5" height="11" rx="1.5" fill="#C86A50" />
+  </g>
+  <text x="92" y="233" fill="#D8DCE3" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, &#39;Segoe UI&#39;, Inter, Roboto, sans-serif" font-size="15" font-weight="600">Writespace</text>
+  <text x="182" y="233" fill="#7B8494" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, &#39;Segoe UI&#39;, Inter, Roboto, sans-serif" font-size="13">·  Backend Reference Suite</text>
+  <text x="1144" y="233" fill="#7B8494" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12">v1.0.0 · 12bc4d7</text>
+</svg>
