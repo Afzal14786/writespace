@@ -4,6 +4,8 @@ description: Threat model, trust boundaries, implemented security controls, and 
 
 # Threat Model
 
+![Security and Data Protection section banner](../assets/banners/security.svg)
+
 > **Purpose:** Map Writespace's trust boundaries, primary threat vectors, implemented code and infrastructure mitigations, and residual risks accepted in v1.
 > **Audience:** Internal backend developers and operations maintainers.
 > **Prerequisites:** Read [Architecture Overview (C4 L1 & L2)](../architecture/overview.md) and [Deployment Topology (Path A)](../architecture/deployment-topology.md).
