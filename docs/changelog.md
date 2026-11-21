@@ -138,3 +138,31 @@ _Phase 2 Batch 3 — all files Added; no modifications(except those files who ar
 - [API Changelog](api/changelog.md)
 - [ADR Index](decisions/README.md)
 - [Known Limitations & v1 Deferred Roadmap](reference/limitations-and-roadmap.md)
+
+# Phase 4 Batch 1 — Changelog
+
+| Action | File                                   | Summary                                                                                                                                                                                                                                  |
+| ------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Added  | `assets/banners/brand-guide.md`        | Defined the understated editorial-technical documentation palette (`#11141B` ink surfaces, `#F4F2ED` warm paper text, `#C86A50` terracotta accent, `#6E7CA8` slate-indigo), system typography rules, logo usage, and 13-banner registry. |
+| Added  | `assets/brand/writespace-mark.svg`     | Authored compact 64x64 geometric monogram mark (W + terracotta editor cursor bar) scalable from 24px to 200px (save as `.svg`).                                                                                                          |
+| Added  | `assets/brand/writespace-wordmark.svg` | Authored 300x64 horizontal brand wordmark on a dark ink plate for light/dark GitBook theme compatibility (save as `.svg`).                                                                                                               |
+| Added  | `assets/banners/home.svg`              | Authored 1200x260 Home banner with `<title>`, `<desc>`, subtle editorial/outbox schematic, and monogram footer (save as `.svg`).                                                                                                         |
+| Added  | `assets/banners/getting-started.svg`   | Authored 1200x260 Getting Started section banner with minimal terminal setup schematic (save as `.svg`).                                                                                                                                 |
+| Added  | `assets/banners/concepts.svg`          | Authored 1200x260 Core Concepts section banner with `content_items -> posts / articles` entity schematic (save as `.svg`).                                                                                                               |
+| Added  | `assets/banners/architecture.svg`      | Authored 1200x260 Architecture section banner with C4 container schematic (save as `.svg`).                                                                                                                                              |
+| Added  | `assets/banners/codebase.svg`          | Authored 1200x260 Codebase Guide section banner with `src/` path-alias tree schematic (save as `.svg`).                                                                                                                                  |
+| Added  | `assets/banners/modules.svg`           | Authored 1200x260 Application Modules section banner with 6-domain modular tile grid (save as `.svg`).                                                                                                                                   |
+
+# Phase 4 Batch 2 — Changelog
+
+| Action | File                                    | Summary                                                                                                                                 |
+| ------ | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Added  | `assets/banners/data.svg`               | Authored 1200x260 Data & Storage banner (`public.*` 28-table + `drizzle/meta` schematic; save as `.svg`).                               |
+| Added  | `assets/banners/api.svg`                | Authored 1200x260 First-Party API Reference banner (`GET`/`POST`/`WSS` endpoint schematic; save as `.svg`).                             |
+| Added  | `assets/banners/backend.svg`            | Authored 1200x260 Backend Infrastructure banner (outbox `->` BullMQ `->` delivery/email/media schematic; save as `.svg`).               |
+| Added  | `assets/banners/security.svg`           | Authored 1200x260 Security & Data Protection banner (perimeter boundary & cryptographic shield schematic; save as `.svg`).              |
+| Added  | `assets/banners/operations.svg`         | Authored 1200x260 Operations & Runbooks banner (OCI Ampere A1 single-VM nginx `->` api / pg:18 / redis:7 schematic; save as `.svg`).    |
+| Added  | `assets/banners/decisions.svg`          | Authored 1200x260 Architecture Decisions banner (ADR ledger schematic; save as `.svg`).                                                 |
+| Added  | `assets/banners/reference.svg`          | Authored 1200x260 Engineering Reference banner (`PORT`, `DB_POOL_MAX`, `TRUST_PROXY_HOPS`, `ENV_VARS_TOTAL` schematic; save as `.svg`). |
+| Added  | `assets/banners/image-prompts.md`       | Authored 4 optional, understated editorial-technical image-generation prompts with exact hex palette codes and negative prompts.        |
+| Added  | `assets/screenshots/screenshot-spec.md` | Authored 7-item screenshot capture specification table with exact routes, viewports, redaction rules, and filenames.                    |

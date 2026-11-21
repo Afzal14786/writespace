@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 260" width="1200" height="260" role="img" aria-labelledby="banner-codebase-title banner-codebase-desc">
+  <title id="banner-codebase-title">Codebase Guide Section Banner</title>
+  <desc id="banner-codebase-desc">Section header banner for Codebase Guide displaying a minimal repository tree schematic for src directories.</desc>
+  <defs>
+    <linearGradient id="bg-codebase" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#11141B" />
+      <stop offset="55%" stop-color="#181D27" />
+      <stop offset="100%" stop-color="#131720" />
+    </linearGradient>
+    <pattern id="grid-codebase" width="32" height="32" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#2A3242" />
+    </pattern>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="1199" height="259" rx="12" fill="url(#bg-codebase)" stroke="#252C38" stroke-width="1" />
+  <rect x="740" y="1" width="459" height="195" fill="url(#grid-codebase)" opacity="0.6" />
+
+  <rect x="56" y="48" width="28" height="3" rx="1.5" fill="#C86A50" />
+  <text x="96" y="54" fill="#9BA3B0" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="600" letter-spacing="2">04 / CODEBASE GUIDE</text>
+  <text x="56" y="110" fill="#F4F2ED" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, &#39;Segoe UI&#39;, Inter, Roboto, sans-serif" font-size="40" font-weight="600" letter-spacing="-0.5">Codebase Guide</text>
+  <text x="56" y="148" fill="#A5AEBC" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, &#39;Segoe UI&#39;, Inter, Roboto, sans-serif" font-size="18" font-weight="400">Repository tree, module ownership boundaries, server lifecycle, and layering conventions.</text>
+
+  <g transform="translate(866, 30)">
+    <rect x="0" y="4" width="278" height="132" rx="8" fill="#12151D" stroke="#343E52" stroke-width="1.2" />
+    <text x="20" y="30" fill="#F4F2ED" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12" font-weight="600">src/</text>
+    <line x1="26" y1="38" x2="26" y2="116" stroke="#3A4458" stroke-width="1.2" />
+    <line x1="26" y1="54" x2="46" y2="54" stroke="#3A4458" stroke-width="1.2" />
+    <line x1="26" y1="74" x2="46" y2="74" stroke="#3A4458" stroke-width="1.2" />
+    <line x1="26" y1="94" x2="46" y2="94" stroke="#3A4458" stroke-width="1.2" />
+    <line x1="26" y1="116" x2="46" y2="116" stroke="#3A4458" stroke-width="1.2" />
+
+    <text x="54" y="58" fill="#A5AEBC" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12">config/    @config/*</text>
+    <text x="54" y="78" fill="#A5AEBC" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12">db/        @db/*</text>
+    <text x="54" y="98" fill="#C86A50" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12">modules/   @modules/*</text>
+    <text x="54" y="120" fill="#6E7CA8" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12">shared/    @shared/*</text>
+  </g>
+
+  <line x1="1" y1="196" x2="1199" y2="196" stroke="#232A36" stroke-width="1" />
+  <g transform="translate(56, 214) scale(0.42)">
+    <rect x="2" y="2" width="60" height="60" rx="14" fill="#14171F" stroke="#2B3242" stroke-width="2" />
+    <polyline points="12,20 19.5,44 28,27 36.5,44 44,20" fill="none" stroke="#F4F2ED" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round" />
+    <rect x="48.5" y="34" width="4.5" height="11" rx="1.5" fill="#C86A50" />
+  </g>
+  <text x="92" y="233" fill="#D8DCE3" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, &#39;Segoe UI&#39;, Inter, Roboto, sans-serif" font-size="15" font-weight="600">Writespace</text>
+  <text x="182" y="233" fill="#7B8494" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, &#39;Segoe UI&#39;, Inter, Roboto, sans-serif" font-size="13">·  Source Navigation</text>
+  <text x="1144" y="233" fill="#7B8494" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12">v1.0.0 · 12bc4d7</text>
+</svg>
