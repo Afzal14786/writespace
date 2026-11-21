@@ -4,6 +4,8 @@ description: Complete reference for all 8 PostgreSQL enums, 28 application table
 
 # Database Schema Reference
 
+![Data and Storage section banner](../assets/banners/data.svg)
+
 > **Purpose:** Provide a complete, column-by-column and index-by-index reference for every PostgreSQL enum and table defined in `src/db/schema/` and `drizzle/0000_initial_schema.sql`.
 > **Audience:** Internal backend developers and database maintainers.
 > **Prerequisites:** Read [Domain Model & Entities](../concepts/domain-model.md).
@@ -533,7 +535,6 @@ erDiagram
   }
 ```
 
-
 ## 19. outbox_events (`src/db/schema/outbox-events.ts`)
 
 | Column                                                                          | Type                  | Nullable | Default             | Constraints & Foreign Keys                                            |
@@ -608,4 +609,4 @@ Partial unique indexes on `notifications` (`notifications_recipient_dedupe_uq`, 
 - [Data Retention, Anonymization & PII](./retention-and-pii.md)
 - [Domain Model & Entities](../concepts/domain-model.md)
 
-*Last verified against: v1.0.0 (45d81a7, documentation branch, 2026-11-18)*
+_Last verified against: v1.0.0 (45d81a7, documentation branch, 2026-11-18)_
