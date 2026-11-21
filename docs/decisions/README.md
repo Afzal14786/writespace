@@ -4,6 +4,8 @@ description: Index of Architecture Decision Records (ADRs) for the Writespace ba
 
 # Architecture Decision Records (ADRs)
 
+![Architecture Decisions section banner](../assets/banners/decisions.svg)
+
 An ADR records an architectural choice, the alternatives we rejected, and the trade-offs we accepted. Because Writespace was built by a single developer, these records keep the reasoning in the repository rather than inside one person's head.
 
 **Status legend:** **Accepted** (implemented in the codebase), **Proposed** (decided for deployment or future cutover, not yet live), **Superseded** (replaced by a newer ADR).
