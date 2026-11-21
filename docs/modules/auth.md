@@ -4,6 +4,8 @@ description: Deep-dive into the Authentication and Sessions modules, covering OT
 
 # Authentication & Sessions
 
+![Application Modules section banner](../assets/banners/modules.svg)
+
 > **Purpose:** Document the internal design and implementation of `src/modules/auth/` and `src/modules/sessions/`, including registration OTPs, OAuth2 state protection, session lifecycle, and refresh token reuse detection.
 > **Audience:** Internal backend developers maintaining authentication or session security.
 > **Prerequisites:** Read [System Mental Model](../concepts/overview.md) and [ADR-0007: Server-Managed Sessions with Hashed Refresh Token Rotation](../decisions/ADR-0007-session-and-refresh-token-rotation.md).
