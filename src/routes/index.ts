@@ -9,6 +9,10 @@ import { notificationRoutes } from "@modules/notification/notification.routes";
 import { interactionsRoutes } from "@modules/interactions/interactions.routes";
 import { notificationPreferenceRoutes } from "@modules/notification/notification-preference.routes";
 import { sessionRoutes } from "@modules/sessions/session.routes";
+import {
+  waitlistRoutes,
+  waitlistAdminRoutes,
+} from "@modules/waitlist/waitlist.routes";
 
 const router = Router();
 
@@ -35,5 +39,12 @@ router.use("/ai", aiRoutes);
 router.use("/notifications", notificationRoutes);
 router.use("/notification-preferences", notificationPreferenceRoutes);
 router.use("/interactions", interactionsRoutes);
+
+/**
+ * waitlist
+ */
+
+router.use("/waitlist", waitlistRoutes);
+router.use("/admin/waitlist", waitlistAdminRoutes);
 
 export default router;

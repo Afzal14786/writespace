@@ -47,3 +47,6 @@ export * from "./processed-events";
 
 // Drizzle relational query declarations.
 export * from "./relations";
+
+// Waitlist
+export * from "./waitlist";
