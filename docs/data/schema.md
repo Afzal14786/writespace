@@ -2,9 +2,9 @@
 description: Complete reference for all 8 PostgreSQL enums, 28 application tables, foreign keys, check constraints, and B-tree indexes in Writespace.
 ---
 
-# Database Schema Reference
+# Database Schema Reference  
 
-![Data and Storage section banner](../assets/banners/data.svg)
+![Data and Storage section banner](../assets/banners/data.svg)  
 
 > **Purpose:** Provide a complete, column-by-column and index-by-index reference for every PostgreSQL enum and table defined in `src/db/schema/` and `drizzle/0000_initial_schema.sql`.
 > **Audience:** Internal backend developers and database maintainers.
