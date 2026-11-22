@@ -8,22 +8,57 @@ import {
   articles,
   contentItems,
   contentReactions,
+  contentSaves,
   follows,
+  posts,
   users,
-} from "../../../db/schema";
+} from "@db/schema";
 
 import { AppError } from "@shared/utils/app.error";
 import { HTTP_STATUS } from "@shared/constants/http-codes";
 
+/** Allowed lifecycle status filters for author-owned Article queries (GET /articles/me). */
+export const ARTICLE_STATUS_FILTERS = [
+  "draft",
+  "scheduled",
+  "published",
+] as const;
+export type ArticleStatusFilter = (typeof ARTICLE_STATUS_FILTERS)[number];
+
+/** Reaction union inferred directly from content_reactions.reaction_type. */
+export type ArticleReactionType =
+  (typeof contentReactions.$inferSelect)["reactionType"];
+
+/** Aggregated tag count returned by GET /api/v1/articles/tags/popular. */
+export interface PopularTag {
+  tag: string;
+  count: number;
+}
+
+/** Lookup types returned by internal batch-hydration helpers. */
+type ArticleReactionLookup = Map<string, ArticleReactionType>;
+type StringIdSet = Set<string>;
+
 /**
- * Cursor used for Article feed pagination.
+ * Cursor used for public Article feed pagination.
  *
  * Both fields are required:
- * - publishDate determines the primary ordering.
+ * - publishDate determines the primary descending order.
  * - id provides a stable tie-breaker when publication timestamps match.
  */
 interface ArticleCursor {
   publishDate: string;
+  id: string;
+}
+
+/**
+ * Cursor used for author-owned Article pagination (GET /articles/me).
+ *
+ * Draft and scheduled Articles have publish_date = NULL, so /articles/me
+ * paginates by (updatedAt DESC, id DESC).
+ */
+interface MyArticleCursor {
+  updatedAt: string;
   id: string;
 }
 
@@ -36,21 +71,19 @@ const UUID_REGEX =
  */
 const CURSOR_DATE_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 
+/** Maximum tag length accepted by ?tag= filtering (matches DTO tag cap). */
+const MAX_TAG_FILTER_LENGTH = 50;
+
 /**
- * Encode pagination information as Base64URL.
- *
- * The client must treat the cursor as opaque and send it back unchanged.
+ * Encode public feed pagination cursor as Base64URL.
+ * Clients must treat the cursor as opaque and send it back unchanged.
  */
 function encodeCursor(cursor: ArticleCursor): string {
   return Buffer.from(JSON.stringify(cursor)).toString("base64url");
 }
 
 /**
- * Decode and validate a pagination cursor before using its values
- * inside a database query.
- *
- * Cursor values come from the client, so they must never be trusted
- * without validation.
+ * Decode and validate a public feed pagination cursor before querying PostgreSQL.
  */
 function decodeCursor(value: string): ArticleCursor {
   try {
@@ -84,16 +117,150 @@ function decodeCursor(value: string): ArticleCursor {
   }
 }
 
+/**
+ * Encode /articles/me pagination cursor as Base64URL.
+ */
+function encodeMyArticleCursor(cursor: MyArticleCursor): string {
+  return Buffer.from(JSON.stringify(cursor)).toString("base64url");
+}
+
+/**
+ * Decode and validate a /articles/me pagination cursor ({ updatedAt, id }).
+ */
+function decodeMyArticleCursor(value: string): MyArticleCursor {
+  try {
+    const decoded: unknown = JSON.parse(
+      Buffer.from(value, "base64url").toString("utf8"),
+    );
+
+    if (
+      typeof decoded !== "object" ||
+      decoded === null ||
+      !("updatedAt" in decoded) ||
+      !("id" in decoded) ||
+      typeof decoded.updatedAt !== "string" ||
+      typeof decoded.id !== "string" ||
+      !CURSOR_DATE_REGEX.test(decoded.updatedAt) ||
+      Number.isNaN(Date.parse(decoded.updatedAt)) ||
+      !UUID_REGEX.test(decoded.id)
+    ) {
+      throw new Error("Invalid cursor payload");
+    }
+
+    return {
+      updatedAt: decoded.updatedAt,
+      id: decoded.id,
+    };
+  } catch {
+    throw new AppError(
+      HTTP_STATUS.BAD_REQUEST,
+      "Invalid Article pagination cursor",
+    );
+  }
+}
+
 class ArticleQueryService {
+  /**
+   * Batch-load the requester's exact reaction type (myReaction) across a set
+   * of Articles from content_reactions.
+   */
+  private async getReactionsByArticleIds(
+    articleIds: string[],
+    requesterId?: string,
+  ): Promise<ArticleReactionLookup> {
+    const reactionsByArticleId: ArticleReactionLookup = new Map();
+
+    if (!requesterId || articleIds.length === 0) {
+      return reactionsByArticleId;
+    }
+
+    const rows = await db
+      .select({
+        contentItemId: contentReactions.contentItemId,
+        reactionType: contentReactions.reactionType,
+      })
+      .from(contentReactions)
+      .where(
+        and(
+          eq(contentReactions.userId, requesterId),
+          inArray(contentReactions.contentItemId, articleIds),
+        ),
+      );
+
+    for (const row of rows) {
+      reactionsByArticleId.set(row.contentItemId, row.reactionType);
+    }
+
+    return reactionsByArticleId;
+  }
+
+  /**
+   * Batch-load which Articles on the current page are bookmarked by the
+   * requester in content_saves.
+   */
+  private async getSavedArticleIds(
+    articleIds: string[],
+    requesterId?: string,
+  ): Promise<StringIdSet> {
+    if (!requesterId || articleIds.length === 0) {
+      return new Set<string>();
+    }
+
+    const rows = await db
+      .select({
+        contentItemId: contentSaves.contentItemId,
+      })
+      .from(contentSaves)
+      .where(
+        and(
+          eq(contentSaves.userId, requesterId),
+          inArray(contentSaves.contentItemId, articleIds),
+        ),
+      );
+
+    return new Set(rows.map((row) => row.contentItemId));
+  }
+
+  /**
+   * Batch-load which Article authors on the current page are followed by the
+   * requester, avoiding loading the requester's entire following list.
+   */
+  private async getFollowedAuthorIds(
+    authorIds: string[],
+    requesterId?: string,
+  ): Promise<StringIdSet> {
+    if (!requesterId || authorIds.length === 0) {
+      return new Set<string>();
+    }
+
+    const uniqueAuthorIds = [...new Set(authorIds)];
+
+    const rows = await db
+      .select({
+        followingId: follows.followingId,
+      })
+      .from(follows)
+      .where(
+        and(
+          eq(follows.followerId, requesterId),
+          inArray(follows.followingId, uniqueAuthorIds),
+        ),
+      );
+
+    return new Set(rows.map((row) => row.followingId));
+  }
+
   /**
    * Retrieve one Article using a database condition.
    *
-   * This private method is shared by ID-based and slug-based lookups.
+   * Shared by ID-based and slug-based lookups.
    *
    * Visibility:
-   * - The owner may retrieve draft, scheduled and published Articles.
-   * - Other users may retrieve published Articles only.
-   * - Inaccessible Articles return 404 to avoid exposing their existence.
+   * - Published Articles are publicly readable (authenticated or guest).
+   * - Draft and scheduled Articles are readable only by their owner.
+   * - Missing and inaccessible Articles both return 404.
+   *
+   * Standardizes isFollowingByMe inside author to match paginated feed items.
    */
   private async getArticleByCondition(
     condition: SQL<unknown>,
@@ -135,38 +302,6 @@ class ArticleQueryService {
           fullname: users.fullname,
           profileImageUrl: users.profileImageUrl,
         },
-
-        /**
-         * Check whether the requester currently has a like reaction.
-         *
-         * Other reaction types do not count as likes.
-         * This remains false when the request is unauthenticated.
-         */
-        isLikedByMe: requesterId
-          ? sql<boolean>`
-              EXISTS (
-                SELECT 1
-                FROM ${contentReactions}
-                WHERE ${contentReactions.contentItemId} = ${contentItems.id}
-                  AND ${contentReactions.userId} = ${requesterId}
-                  AND ${contentReactions.reactionType} = 'like'
-              )
-            `.mapWith(Boolean)
-          : sql<boolean>`false`.mapWith(Boolean),
-
-        /**
-         * Check whether the requester follows the Article author.
-         */
-        isFollowingByMe: requesterId
-          ? sql<boolean>`
-              EXISTS (
-                SELECT 1
-                FROM ${follows}
-                WHERE ${follows.followerId} = ${requesterId}
-                  AND ${follows.followingId} = ${contentItems.authorId}
-              )
-            `.mapWith(Boolean)
-          : sql<boolean>`false`.mapWith(Boolean),
       })
       .from(contentItems)
       .innerJoin(articles, eq(articles.id, contentItems.id))
@@ -186,14 +321,18 @@ class ArticleQueryService {
       throw new AppError(HTTP_STATUS.NOT_FOUND, "Article not found");
     }
 
-    /*
-     * Construct a clean cover-image representation.
-     *
-     * Cloudinary publicId is intentionally excluded from this response.
-     */
+    // Fetch requester interaction state in parallel only after confirming visibility.
+    const [reactionsByArticleId, savedArticleIds, followedAuthorIds] =
+      await Promise.all([
+        this.getReactionsByArticleIds([row.article.id], requesterId),
+        this.getSavedArticleIds([row.article.id], requesterId),
+        this.getFollowedAuthorIds([row.article.authorId], requesterId),
+      ]);
+
     const { coverImageUrl, coverImageAltText, coverImageCredit, ...article } =
       row.article;
 
+    // Cloudinary publicId is intentionally excluded from public responses.
     const coverImage = coverImageUrl
       ? {
           url: coverImageUrl,
@@ -202,22 +341,23 @@ class ArticleQueryService {
         }
       : null;
 
+    const myReaction = reactionsByArticleId.get(article.id) ?? null;
+
     return {
       ...article,
       coverImage,
-      isLikedByMe: row.isLikedByMe,
-      author: row.author,
-      isFollowingByMe: row.isFollowingByMe,
+      myReaction,
+      isLikedByMe: myReaction === "like",
+      isSavedByMe: savedArticleIds.has(article.id),
+      author: {
+        ...row.author,
+        isFollowingByMe: followedAuthorIds.has(article.authorId),
+      },
     };
   }
 
   /**
-   * Retrieve an Article using its public slug.
-   *
-   * This should be the primary lookup method for public Article pages.
-   *
-   * Example:
-   * GET /articles/understanding-redis-internals-a1b2c3
+   * Retrieve an Article using its public slug (GET /articles/:slug).
    */
   public async getArticleBySlug(slug: string, requesterId?: string) {
     if (!slug.trim() || slug.length > 250) {
@@ -228,10 +368,7 @@ class ArticleQueryService {
   }
 
   /**
-   * Retrieve an Article using its UUID.
-   *
-   * This is useful for internal operations such as returning an Article
-   * immediately after creation or updating an unpublished Article.
+   * Retrieve an Article using its UUID (GET /articles/id/:id).
    */
   public async getArticleById(articleId: string, requesterId?: string) {
     if (!UUID_REGEX.test(articleId)) {
@@ -242,22 +379,21 @@ class ArticleQueryService {
   }
 
   /**
-   * Retrieve a paginated feed of published Articles.
+   * Retrieve a paginated public feed of published Articles (GET /articles).
    *
    * Supports:
-   * - Cursor-based pagination.
-   * - Optional author filtering.
-   * - Requester like status.
-   * - Requester follow status.
-   *
-   * Only published Articles with a valid publication timestamp
-   * are included in the public feed.
+   * - Unauthenticated and authenticated callers (optionalAuthenticate).
+   * - Keyset cursor pagination on (publishDate DESC, id DESC).
+   * - Optional authorIdFilter.
+   * - Optional tagFilter backed by PostgreSQL GIN index articles_tags_gin_idx.
+   * - Batch-hydrated myReaction, isLikedByMe, isSavedByMe, and author.isFollowingByMe.
    */
   public async getArticles(
     limit: number,
     cursor?: string,
     requesterId?: string,
     authorIdFilter?: string,
+    tagFilter?: string,
   ) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
       throw new AppError(
@@ -270,14 +406,17 @@ class ArticleQueryService {
       throw new AppError(HTTP_STATUS.BAD_REQUEST, "Invalid author ID");
     }
 
+    const normalizedTag = tagFilter?.trim() || undefined;
+
+    if (normalizedTag && normalizedTag.length > MAX_TAG_FILTER_LENGTH) {
+      throw new AppError(
+        HTTP_STATUS.BAD_REQUEST,
+        `Tag filter cannot exceed ${MAX_TAG_FILTER_LENGTH} characters`,
+      );
+    }
+
     const decodedCursor = cursor ? decodeCursor(cursor) : undefined;
 
-    /**
-     * Select Article-specific fields and common content fields.
-     *
-     * cursorPublishDate is internal pagination data. It is removed
-     * before the response is returned to the caller.
-     */
     const selectFields = {
       id: articles.id,
       title: articles.title,
@@ -292,7 +431,6 @@ class ArticleQueryService {
       coverImageAltText: articles.coverImageAltText,
       coverImageCredit: articles.coverImageCredit,
 
-      // Common content attributes.
       authorId: contentItems.authorId,
       status: contentItems.status,
       publishDate: contentItems.publishDate,
@@ -304,7 +442,7 @@ class ArticleQueryService {
       createdAt: contentItems.createdAt,
       updatedAt: contentItems.updatedAt,
 
-      // Preserve PostgreSQL microseconds for reliable pagination.
+      // Preserve PostgreSQL microseconds for deterministic keyset pagination.
       cursorPublishDate: sql<string>`
         to_char(
           ${contentItems.publishDate} AT TIME ZONE 'UTC',
@@ -312,33 +450,11 @@ class ArticleQueryService {
         )
       `,
 
-      // Public author information.
       authorUsername: users.username,
       authorFullname: users.fullname,
       authorProfileImage: users.profileImageUrl,
-
-      /**
-       * Retrieve whether the requester liked the Article.
-       */
-      isLikedByMe: requesterId
-        ? sql<boolean>`
-            EXISTS (
-              SELECT 1
-              FROM ${contentReactions}
-              WHERE ${contentReactions.contentItemId} = ${contentItems.id}
-                AND ${contentReactions.userId} = ${requesterId}
-                AND ${contentReactions.reactionType} = 'like'
-            )
-          `.mapWith(Boolean)
-        : sql<boolean>`false`.mapWith(Boolean),
     };
 
-    /**
-     * Public Article feed conditions.
-     *
-     * contentType ensures Posts never appear in the Article feed,
-     * even though both content types use content_items.
-     */
     const conditions: SQL<unknown>[] = [
       eq(contentItems.contentType, "article"),
       eq(contentItems.status, "published"),
@@ -346,12 +462,6 @@ class ArticleQueryService {
     ];
 
     if (decodedCursor) {
-      /*
-       * Feed order is descending by publishDate and ID.
-       *
-       * The next page contains records with a smaller tuple value
-       * than the last Article returned on the previous page.
-       */
       conditions.push(
         sql`(
           ${contentItems.publishDate},
@@ -367,15 +477,11 @@ class ArticleQueryService {
       conditions.push(eq(contentItems.authorId, authorIdFilter));
     }
 
-    /*
-     * Fetch one extra row to determine whether the feed has another page.
-     *
-     * Example:
-     * Requested limit = 10
-     * Database fetch = 11
-     * Returned records = 10
-     * hasMore = true when the eleventh record exists.
-     */
+    if (normalizedTag) {
+      // Uses PostgreSQL GIN index articles_tags_gin_idx (USING gin (tags)).
+      conditions.push(sql`${articles.tags} @> ARRAY[${normalizedTag}]::text[]`);
+    }
+
     const result = await db
       .select(selectFields)
       .from(contentItems)
@@ -386,44 +492,18 @@ class ArticleQueryService {
       .limit(limit + 1);
 
     const hasMore = result.length > limit;
-
     const pageResults = result.slice(0, limit);
 
-    /**
-     * Determine which Article authors the requester follows.
-     *
-     * Only authors present on this feed page are checked.
-     * This avoids loading the requester's entire following list.
-     */
-    let followedAuthorIds = new Set<string>();
+    const articleIds = pageResults.map((article) => article.id);
+    const authorIds = pageResults.map((article) => article.authorId);
 
-    if (requesterId && pageResults.length > 0) {
-      const authorIds = [
-        ...new Set(pageResults.map((article) => article.authorId)),
-      ];
+    const [reactionsByArticleId, savedArticleIds, followedAuthorIds] =
+      await Promise.all([
+        this.getReactionsByArticleIds(articleIds, requesterId),
+        this.getSavedArticleIds(articleIds, requesterId),
+        this.getFollowedAuthorIds(authorIds, requesterId),
+      ]);
 
-      const userFollows = await db
-        .select({
-          followingId: follows.followingId,
-        })
-        .from(follows)
-        .where(
-          and(
-            eq(follows.followerId, requesterId),
-            inArray(follows.followingId, authorIds),
-          ),
-        );
-
-      followedAuthorIds = new Set(
-        userFollows.map((follow) => follow.followingId),
-      );
-    }
-
-    /**
-     * Generate the next cursor using the last Article actually returned.
-     *
-     * The extra database row is used only to calculate hasMore.
-     */
     let nextCursor: string | null = null;
 
     if (hasMore && pageResults.length > 0) {
@@ -435,12 +515,6 @@ class ArticleQueryService {
       });
     }
 
-    /**
-     * Format Articles for the API response.
-     *
-     * Internal SQL fields and Cloudinary public IDs are not returned.
-     * Cover image metadata is grouped into one nested object.
-     */
     const formattedArticles = pageResults.map((row) => {
       const {
         cursorPublishDate,
@@ -453,8 +527,9 @@ class ArticleQueryService {
         ...article
       } = row;
 
-      // cursorPublishDate is only required during cursor generation.
       void cursorPublishDate;
+
+      const myReaction = reactionsByArticleId.get(article.id) ?? null;
 
       return {
         ...article,
@@ -467,7 +542,9 @@ class ArticleQueryService {
             }
           : null,
 
-        isLikedByMe: row.isLikedByMe,
+        myReaction,
+        isLikedByMe: myReaction === "like",
+        isSavedByMe: savedArticleIds.has(article.id),
 
         author: {
           id: article.authorId,
@@ -483,6 +560,207 @@ class ArticleQueryService {
       articles: formattedArticles,
       nextCursor,
     };
+  }
+
+  /**
+   * Retrieve a paginated list of Articles authored by the authenticated user
+   * (GET /api/v1/articles/me), including drafts, scheduled Articles, and
+   * published Articles.
+   *
+   * Ordered by (updatedAt DESC, id DESC) and backed by
+   * content_items_author_type_status_updated_idx.
+   */
+  public async getMyArticles(
+    authorId: string,
+    limit: number,
+    statusFilter?: ArticleStatusFilter,
+    cursor?: string,
+  ) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+      throw new AppError(
+        HTTP_STATUS.BAD_REQUEST,
+        "Article limit must be an integer between 1 and 50",
+      );
+    }
+
+    const decodedCursor = cursor ? decodeMyArticleCursor(cursor) : undefined;
+
+    const conditions: SQL<unknown>[] = [
+      eq(contentItems.contentType, "article"),
+      eq(contentItems.authorId, authorId),
+    ];
+
+    if (statusFilter) {
+      conditions.push(eq(contentItems.status, statusFilter));
+    }
+
+    if (decodedCursor) {
+      conditions.push(
+        sql`(
+          ${contentItems.updatedAt},
+          ${contentItems.id}
+        ) < (
+          ${decodedCursor.updatedAt}::timestamptz,
+          ${decodedCursor.id}::uuid
+        )`,
+      );
+    }
+
+    const result = await db
+      .select({
+        id: articles.id,
+        title: articles.title,
+        slug: articles.slug,
+        subtitle: articles.subtitle,
+        contentDocument: articles.contentDocument,
+        excerpt: articles.excerpt,
+        tags: articles.tags,
+        readTime: articles.readTime,
+
+        coverImageUrl: articles.coverImageUrl,
+        coverImageAltText: articles.coverImageAltText,
+        coverImageCredit: articles.coverImageCredit,
+
+        authorId: contentItems.authorId,
+        status: contentItems.status,
+        scheduledAt: contentItems.scheduledAt,
+        publishDate: contentItems.publishDate,
+        viewCount: contentItems.viewCount,
+        reactionCount: contentItems.reactionCount,
+        commentCount: contentItems.commentCount,
+        shareCount: contentItems.shareCount,
+        version: contentItems.version,
+        createdAt: contentItems.createdAt,
+        updatedAt: contentItems.updatedAt,
+
+        cursorUpdatedAt: sql<string>`
+          to_char(
+            ${contentItems.updatedAt} AT TIME ZONE 'UTC',
+            'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'
+          )
+        `,
+
+        authorUsername: users.username,
+        authorFullname: users.fullname,
+        authorProfileImage: users.profileImageUrl,
+      })
+      .from(contentItems)
+      .innerJoin(articles, eq(articles.id, contentItems.id))
+      .innerJoin(users, eq(users.id, contentItems.authorId))
+      .where(and(...conditions))
+      .orderBy(desc(contentItems.updatedAt), desc(contentItems.id))
+      .limit(limit + 1);
+
+    const hasMore = result.length > limit;
+    const pageResults = result.slice(0, limit);
+    const articleIds = pageResults.map((article) => article.id);
+
+    const [reactionsByArticleId, savedArticleIds] = await Promise.all([
+      this.getReactionsByArticleIds(articleIds, authorId),
+      this.getSavedArticleIds(articleIds, authorId),
+    ]);
+
+    let nextCursor: string | null = null;
+
+    if (hasMore && pageResults.length > 0) {
+      const lastArticle = pageResults[pageResults.length - 1];
+
+      nextCursor = encodeMyArticleCursor({
+        updatedAt: lastArticle.cursorUpdatedAt,
+        id: lastArticle.id,
+      });
+    }
+
+    const formattedArticles = pageResults.map((row) => {
+      const {
+        cursorUpdatedAt,
+        coverImageUrl,
+        coverImageAltText,
+        coverImageCredit,
+        authorUsername,
+        authorFullname,
+        authorProfileImage,
+        ...article
+      } = row;
+
+      void cursorUpdatedAt;
+
+      const myReaction = reactionsByArticleId.get(article.id) ?? null;
+
+      return {
+        ...article,
+
+        coverImage: coverImageUrl
+          ? {
+              url: coverImageUrl,
+              altText: coverImageAltText,
+              credit: coverImageCredit,
+            }
+          : null,
+
+        myReaction,
+        isLikedByMe: myReaction === "like",
+        isSavedByMe: savedArticleIds.has(article.id),
+
+        author: {
+          id: article.authorId,
+          username: authorUsername,
+          fullname: authorFullname,
+          profileImageUrl: authorProfileImage,
+          isFollowingByMe: false,
+        },
+      };
+    });
+
+    return {
+      articles: formattedArticles,
+      nextCursor,
+    };
+  }
+
+  /**
+   * Aggregate the most frequently used tags across published Articles and Posts
+   * (GET /api/v1/articles/tags/popular).
+   *
+   * Preserves exact stored tag strings so clicking a tag pill on the Writespace
+   * Desk matches PostgreSQL GIN containment (?tag=) accurately.
+   */
+  public async getPopularTags(limit = 15): Promise<PopularTag[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 30) {
+      throw new AppError(
+        HTTP_STATUS.BAD_REQUEST,
+        "Tag limit must be an integer between 1 and 30",
+      );
+    }
+
+    const result = await db.execute(sql`
+      SELECT tag, COUNT(*)::int AS count
+      FROM (
+        SELECT UNNEST(${articles.tags}) AS tag
+        FROM ${articles}
+        INNER JOIN ${contentItems} ON ${contentItems.id} = ${articles.id}
+        WHERE ${contentItems.contentType} = 'article'
+          AND ${contentItems.status} = 'published'
+        UNION ALL
+        SELECT UNNEST(${posts.tags}) AS tag
+        FROM ${posts}
+        INNER JOIN ${contentItems} ON ${contentItems.id} = ${posts.id}
+        WHERE ${contentItems.contentType} = 'post'
+          AND ${contentItems.status} = 'published'
+      ) AS all_tags
+      WHERE BTRIM(tag) <> ''
+      GROUP BY tag
+      ORDER BY count DESC, tag ASC
+      LIMIT ${limit}
+    `);
+
+    return result.rows
+      .map((row) => ({
+        tag: typeof row.tag === "string" ? row.tag : "",
+        count:
+          typeof row.count === "number" ? row.count : Number(row.count ?? 0),
+      }))
+      .filter((item) => item.tag.length > 0);
   }
 }
 
