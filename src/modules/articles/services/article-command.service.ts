@@ -1,17 +1,18 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import env from "@config/env";
 import { eventPublisherService } from "@modules/notification/services/event-publisher.service";
 
 import { db, type DatabaseTransaction } from "../../../db";
 
 import {
+  articleMedia,
   articles,
   contentItems,
   contentMentions,
   users,
-} from "../../../db/schema";
+} from "@db/schema";
 
-import type { ContentDocument } from "../../../db/schema/content-document";
+import type { ContentDocument } from "@db/schema/content-document";
 
 import type { CreateArticleInput } from "../dtos/create-article.dto";
 import type { UpdateArticleInput } from "../dtos/update-article.dto";
@@ -28,9 +29,10 @@ import logger from "@config/logger";
 
 import {
   calculateArticleReadTime,
+  collectArticleInlineImagePublicIds,
   collectArticleMentionedUserIds,
-  extractArticleText,
   generateArticleExcerpt,
+  hasPublishableArticleContent,
 } from "../domain/article-content";
 
 import {
@@ -45,8 +47,8 @@ import { articleMediaService } from "./article-media.service";
 import { addMediaCleanupJob } from "@shared/queues/media.queue";
 
 /**
- * Article content must contain at least some readable content
- * before it can be published or scheduled.
+ * Article content must contain at least some publishable content
+ * (text, code, table, or inline image) before it can be published or scheduled.
  *
  * Empty drafts are permitted so authors can create an Article
  * and continue writing later.
@@ -62,6 +64,17 @@ export interface UpdateArticleData extends UpdateArticleInput {
   coverImage?: ArticleCoverImage;
 }
 
+/**
+ * Returned to the Plate.js editor after uploading an inline Article image
+ * via `POST /api/v1/articles/media/upload`.
+ */
+export interface UploadedArticleInlineMedia {
+  id: string;
+  url: string;
+  publicId: string;
+  createdAt: Date;
+}
+
 interface LifecycleState {
   status: ArticleStatus;
   scheduledAt: Date | null;
@@ -70,11 +83,8 @@ interface LifecycleState {
 
 class ArticleCommandService {
   /**
-   * Ensure the uploaded cover image belongs to the authenticated
-   * user's Cloudinary upload directory.
-   *
-   * This follows the same upload ownership convention used by
-   * the Posts module.
+   * Ensure an uploaded cover image belongs to the authenticated
+   * user's Cloudinary upload directory (`uploads/users/<userId>/`).
    */
   private assertCoverImageOwnedByUser(
     coverImage: ArticleCoverImage | undefined,
@@ -92,6 +102,146 @@ class ArticleCommandService {
         "You cannot attach a cover image that does not belong to your account",
       );
     }
+  }
+
+  /**
+   * Ensure every inline `image` block's Cloudinary `publicId` belongs to the
+   * authenticated author's upload folder (`uploads/users/<userId>/`).
+   */
+  private assertInlineImagesOwnedByUser(
+    publicIds: string[],
+    userId: string,
+  ): void {
+    if (publicIds.length === 0) {
+      return;
+    }
+
+    const userFolderPrefix = `uploads/users/${userId}/`;
+
+    for (const publicId of publicIds) {
+      if (!publicId.startsWith(userFolderPrefix)) {
+        throw new AppError(
+          HTTP_STATUS.FORBIDDEN,
+          "You cannot embed an inline image that does not belong to your account",
+        );
+      }
+    }
+  }
+
+  /**
+   * Register a newly uploaded inline Article image in `article_media`.
+   *
+   * Called by `POST /api/v1/articles/media/upload` while the author is drafting
+   * in the Plate.js editor. The row starts with `article_id = NULL` and is
+   * linked when the Article is created or updated.
+   *
+   * If validation or the database insert fails, the uploaded Cloudinary asset
+   * is enqueued for cleanup so it never leaks.
+   */
+  public async registerInlineImage(
+    userId: string,
+    url: string,
+    publicId: string,
+  ): Promise<UploadedArticleInlineMedia> {
+    const normalizedUrl = url.trim();
+    const normalizedPublicId = publicId.trim();
+
+    try {
+      // Reuse cover-image URL/publicId validation rules for inline uploads.
+      articleMediaService.createCoverImage(normalizedUrl, normalizedPublicId);
+
+      // Verify Cloudinary placed the asset inside the caller's folder.
+      this.assertInlineImagesOwnedByUser([normalizedPublicId], userId);
+
+      const [createdMedia] = await db
+        .insert(articleMedia)
+        .values({
+          userId,
+          articleId: null,
+          url: normalizedUrl,
+          publicId: normalizedPublicId,
+        })
+        .returning({
+          id: articleMedia.id,
+          url: articleMedia.url,
+          publicId: articleMedia.publicId,
+          createdAt: articleMedia.createdAt,
+        });
+
+      if (!createdMedia) {
+        throw new AppError(
+          HTTP_STATUS.INTERNAL_SERVER_ERROR,
+          "Failed to register uploaded Article inline image",
+        );
+      }
+
+      return createdMedia;
+    } catch (error) {
+      if (normalizedPublicId) {
+        await this.enqueueMediaCleanup("failed-inline-upload", [
+          normalizedPublicId,
+        ]);
+      }
+
+      throw error;
+    }
+  }
+
+  /**
+   * Verify that every newly embedded inline `image` block references a tracked
+   * `article_media` row owned by `authorId` that is either unattached or
+   * already linked to `targetArticleId`, then bind those rows to `targetArticleId`.
+   *
+   * Preventing one `article_media` asset from being attached to two different
+   * Articles ensures that deleting one Article can never destroy an image still
+   * displayed in another Article.
+   */
+  private async attachInlineMediaInTransaction(
+    transaction: DatabaseTransaction,
+    authorId: string,
+    targetArticleId: string,
+    publicIds: string[],
+  ): Promise<void> {
+    if (publicIds.length === 0) {
+      return;
+    }
+
+    const availableRows = await transaction
+      .select({
+        id: articleMedia.id,
+        publicId: articleMedia.publicId,
+      })
+      .from(articleMedia)
+      .where(
+        and(
+          eq(articleMedia.userId, authorId),
+          inArray(articleMedia.publicId, publicIds),
+          or(
+            isNull(articleMedia.articleId),
+            eq(articleMedia.articleId, targetArticleId),
+          ),
+        ),
+      );
+
+    if (availableRows.length !== publicIds.length) {
+      throw new AppError(
+        HTTP_STATUS.BAD_REQUEST,
+        "One or more inline images were not found, do not belong to your account, or are already attached to another Article",
+      );
+    }
+
+    await transaction
+      .update(articleMedia)
+      .set({
+        articleId: targetArticleId,
+      })
+      .where(
+        and(
+          eq(articleMedia.userId, authorId),
+          inArray(articleMedia.publicId, publicIds),
+          isNull(articleMedia.articleId),
+        ),
+      );
   }
 
   /**
@@ -132,15 +282,14 @@ class ArticleCommandService {
   }
 
   /**
-   * Ensure an Article contains actual content before it is scheduled
-   * or published.
+   * Ensure an Article contains actual publishable content before it is
+   * scheduled or published.
    *
-   * The structured document may be empty while the Article is a draft.
+   * Allows text, code, tables, or inline images; rejects empty or divider-only
+   * documents. Empty drafts remain permitted while `status = 'draft'`.
    */
   private assertPublishableContent(document: ContentDocument): void {
-    const readableContent = extractArticleText(document).trim();
-
-    if (!readableContent) {
+    if (!hasPublishableArticleContent(document)) {
       throw new AppError(
         HTTP_STATUS.BAD_REQUEST,
         "An Article must contain content before it can be scheduled or published",
@@ -151,7 +300,7 @@ class ArticleCommandService {
   /**
    * Validate lifecycle timestamps and resolve the resulting state.
    *
-   * When updating an existing scheduled Article, an omitted scheduledAt
+   * When updating an existing scheduled Article, an omitted `scheduledAt`
    * retains the existing schedule.
    *
    * Publishing records the actual publication time. Returning an Article
@@ -262,8 +411,8 @@ class ArticleCommandService {
   /**
    * Check whether a database error represents a unique-constraint violation.
    *
-   * This is used to translate a race condition on the unique slug index
-   * into a meaningful API conflict response.
+   * Used to translate a race condition on the unique slug index into a
+   * meaningful `409 Conflict` API response.
    */
   private isUniqueConstraintViolation(error: unknown): boolean {
     if (typeof error !== "object" || error === null || !("code" in error)) {
@@ -314,10 +463,10 @@ class ArticleCommandService {
   /**
    * Create a new Article.
    *
-   * The parent content_items record must be inserted before the
-   * articles record because articles.id references content_items.id.
-   *
-   * All database operations are committed atomically.
+   * The parent `content_items` record must be inserted before `articles`
+   * because `articles.id` references `content_items.id`. Any inline images
+   * referenced in `contentDocument` are verified and linked in `article_media`
+   * within the same transaction.
    */
   public async createArticle(
     authorId: string,
@@ -336,9 +485,13 @@ class ArticleCommandService {
 
     try {
       /*
-       * 1. Validate content and uploaded media ownership.
+       * 1. Validate content, cover image ownership, and inline image ownership.
        */
       this.assertCoverImageOwnedByUser(data.coverImage, authorId);
+
+      const inlineImagePublicIds =
+        collectArticleInlineImagePublicIds(contentDocument);
+      this.assertInlineImagesOwnedByUser(inlineImagePublicIds, authorId);
 
       const nextStatus = toArticleStatus(status ?? ArticleStatus.DRAFT);
 
@@ -378,11 +531,11 @@ class ArticleCommandService {
       });
 
       /*
-       * 5. Persist the parent, Article, mentions and profile count
-       *    within one transaction.
+       * 5. Persist the parent, Article, inline media links, mentions, and
+       *    profile count atomically within one transaction.
        */
       const articleId = await db.transaction(async (tx) => {
-        // Validate the requested URL before attempting insertion.
+        // Validate the requested URL slug before attempting insertion.
         await this.assertSlugAvailable(tx, slug);
 
         // Every mention must reference a registered user.
@@ -422,10 +575,10 @@ class ArticleCommandService {
           );
         }
 
-        const articleId = createdContentItem.id;
+        const createdArticleId = createdContentItem.id;
 
         await tx.insert(articles).values({
-          id: articleId,
+          id: createdArticleId,
           title,
           slug,
           subtitle: subtitle ?? null,
@@ -437,11 +590,19 @@ class ArticleCommandService {
           ...coverImageDbState,
         });
 
+        // Verify ownership & attach all inline images referenced by the document.
+        await this.attachInlineMediaInTransaction(
+          tx,
+          authorId,
+          createdArticleId,
+          inlineImagePublicIds,
+        );
+
         // Store unique mentioned users for lookup and notification creation.
         if (mentionedUserIds.length > 0) {
           await tx.insert(contentMentions).values(
             mentionedUserIds.map((mentionedUserId) => ({
-              contentItemId: articleId,
+              contentItemId: createdArticleId,
               mentionedUserId,
             })),
           );
@@ -452,7 +613,7 @@ class ArticleCommandService {
         if (lifecycle.status === ArticleStatus.PUBLISHED) {
           await this.recordMentionCreatedEvents(
             tx,
-            articleId,
+            createdArticleId,
             authorId,
             mentionedUserIds,
           );
@@ -461,10 +622,6 @@ class ArticleCommandService {
         /*
          * Preserve the existing profile-counter behavior from Posts:
          * a newly created content item increments totalPosts.
-         *
-         * This currently treats Posts and Articles as authored content
-         * for this counter. We should verify this intended meaning during
-         * the final cross-module integration review.
          */
         await tx
           .update(users)
@@ -473,15 +630,20 @@ class ArticleCommandService {
           })
           .where(eq(users.id, authorId));
 
-        return articleId;
+        return createdArticleId;
       });
 
       return articleId;
     } catch (error) {
       /*
-       * The cover image is uploaded before the database transaction.
-       * If Article creation fails, queue its removal to avoid leaving
-       * an unreferenced Cloudinary asset.
+       * The cover image is uploaded in the same request before the transaction.
+       * If Article creation fails, queue its removal to avoid leaving an
+       * unreferenced Cloudinary asset.
+       *
+       * Inline images uploaded earlier via `/articles/media/upload` are
+       * intentionally NOT destroyed here: they stay tracked in `article_media`
+       * with `article_id = NULL` so the writer can fix a slug/validation error
+       * and retry saving without re-uploading every image.
        */
       if (data.coverImage?.publicId) {
         await this.enqueueMediaCleanup("failed-article-create", [
@@ -503,11 +665,13 @@ class ArticleCommandService {
   /**
    * Update an existing Article.
    *
-   * Partial updates are supported. Omitted fields retain their current
-   * values.
+   * Partial updates are supported. Omitted fields retain their current values.
+   * The parent `content_items.version` is used for optimistic concurrency so
+   * simultaneous edits cannot silently overwrite each other.
    *
-   * The parent content_items.version is used for optimistic concurrency
-   * so simultaneous edits cannot silently overwrite each other.
+   * When `contentDocument` changes, newly embedded inline images are verified
+   * and attached in `article_media`, while removed inline images are detached
+   * and queued for Cloudinary cleanup after transaction commit.
    */
   public async updateArticle(
     articleId: string,
@@ -575,7 +739,7 @@ class ArticleCommandService {
         );
 
         /*
-         * 4. Resolve the next content document.
+         * 4. Resolve the next content document and inline image diff.
          */
         const nextContentDocument =
           data.contentDocument ?? article.contentDocument;
@@ -592,15 +756,34 @@ class ArticleCommandService {
           this.assertPublishableContent(nextContentDocument);
         }
 
+        let addedInlinePublicIds: string[] = [];
+        let removedInlinePublicIds: string[] = [];
+
+        if (contentDocumentChanged) {
+          const previousInlineSet = new Set(
+            collectArticleInlineImagePublicIds(article.contentDocument),
+          );
+          const nextInlinePublicIds =
+            collectArticleInlineImagePublicIds(nextContentDocument);
+          const nextInlineSet = new Set(nextInlinePublicIds);
+
+          // Verify every inline image referenced in the updated document is owned by userId.
+          this.assertInlineImagesOwnedByUser(nextInlinePublicIds, userId);
+
+          addedInlinePublicIds = nextInlinePublicIds.filter(
+            (publicId) => !previousInlineSet.has(publicId),
+          );
+          removedInlinePublicIds = [...previousInlineSet].filter(
+            (publicId) => !nextInlineSet.has(publicId),
+          );
+        }
+
         /*
          * 5. Resolve Article slug changes.
          *
          * Changing the title alone does not alter the existing slug.
-         * Explicit slug changes are allowed for drafts and scheduled
-         * Articles.
-         *
-         * Published Article slugs are kept immutable for now because
-         * a permanent redirect system has not yet been implemented.
+         * Explicit slug changes are allowed for drafts and scheduled Articles.
+         * Published Article slugs stay immutable until URL redirects exist.
          */
         let nextSlug = article.slug;
 
@@ -777,9 +960,9 @@ class ArticleCommandService {
         /*
          * 10. Update the shared content item first.
          *
-         * This version check is the concurrency guard for the entire
-         * Article update. If another update has already committed,
-         * this transaction rolls back.
+         * This version check is the concurrency guard for the entire Article
+         * update. If another update has already committed, this transaction
+         * rolls back cleanly with `409 Conflict`.
          */
         const [updatedContentItem] = await tx
           .update(contentItems)
@@ -856,7 +1039,31 @@ class ArticleCommandService {
         }
 
         /*
-         * 12. Synchronize mention lookup rows when the document changes.
+         * 12. Synchronize `article_media` rows for inline images when the
+         *     document changed.
+         */
+        if (addedInlinePublicIds.length > 0) {
+          await this.attachInlineMediaInTransaction(
+            tx,
+            userId,
+            articleId,
+            addedInlinePublicIds,
+          );
+        }
+
+        if (removedInlinePublicIds.length > 0) {
+          await tx
+            .delete(articleMedia)
+            .where(
+              and(
+                eq(articleMedia.articleId, articleId),
+                inArray(articleMedia.publicId, removedInlinePublicIds),
+              ),
+            );
+        }
+
+        /*
+         * 13. Synchronize mention lookup rows when the document changes.
          */
         if (nextMentionedUserIds !== undefined) {
           await tx
@@ -876,9 +1083,9 @@ class ArticleCommandService {
         /*
          * Determine which mentions have become eligible for notification.
          *
-         * Publishing a previously unpublished Article notifies every
-         * current mention. Editing an already-published Article only
-         * notifies users newly introduced in the updated document.
+         * Publishing a previously unpublished Article notifies every current
+         * mention. Editing an already-published Article only notifies users
+         * newly introduced in the updated document.
          */
         let mentionUserIdsToNotify: string[] = [];
 
@@ -909,30 +1116,32 @@ class ArticleCommandService {
         );
 
         /*
-         * 13. Collect old cover-image assets.
+         * 14. Collect old cover-image and removed inline-image assets.
          *
          * Cloudinary cleanup must happen only after this transaction commits.
          */
         return {
-          cleanupPublicIds:
-            articleMediaService.getRemovedPublicIds(coverImageDiff),
+          cleanupPublicIds: [
+            ...articleMediaService.getRemovedPublicIds(coverImageDiff),
+            ...removedInlinePublicIds,
+          ],
         };
       });
 
       /*
        * Database transaction committed successfully.
-       * Now queue removal of old cover-image assets.
+       * Now queue removal of replaced/removed cover and inline Cloudinary assets.
        */
       await this.enqueueMediaCleanup(articleId, result.cleanupPublicIds);
 
       return articleId;
     } catch (error) {
       /*
-       * A newly uploaded cover image that was not committed to the
-       * database should not remain orphaned in Cloudinary.
+       * A newly uploaded cover image that was not committed to the database
+       * should not remain orphaned in Cloudinary.
        *
-       * Compare it against the current Article cover before queueing
-       * cleanup, to avoid deleting an asset that is still referenced.
+       * Compare it against the current Article cover before queueing cleanup
+       * to avoid deleting an asset that is still referenced.
        */
       if (data.coverImage?.publicId) {
         try {
@@ -974,19 +1183,19 @@ class ArticleCommandService {
   /**
    * Permanently delete an Article.
    *
-   * Deleting the parent content_items row cascades to:
-   * - articles
-   * - content_mentions
-   * - reactions
-   * - saves
-   * - shares
-   * - comments and their reactions
+   * Deleting the parent `content_items` row cascades to:
+   * - `articles`
+   * - `content_mentions`
+   * - `content_reactions`, `content_saves`, `content_shares`
+   * - `comments` and `comment_reactions`
    *
-   * The cover image's Cloudinary public ID is captured before deletion.
-   * Cloudinary cleanup is queued after the database transaction commits.
+   * Both the cover image `publicId` and all inline image `publicId`s (from
+   * `contentDocument` and `article_media`) are captured before deletion, their
+   * `article_media` rows are removed, and Cloudinary cleanup is queued after
+   * the database transaction commits.
    */
   public async deleteArticle(articleId: string, userId: string): Promise<void> {
-    const coverImagePublicId = await db.transaction(async (tx) => {
+    const cleanupPublicIds = await db.transaction(async (tx) => {
       const [record] = await tx
         .select({
           contentItem: contentItems,
@@ -1013,8 +1222,29 @@ class ArticleCommandService {
         );
       }
 
-      // Capture the external asset identifier before cascading deletion.
-      const publicId = record.article.coverImagePublicId;
+      // Capture cover image + all attached inline media public IDs before deletion.
+      const attachedInlineMedia = await tx
+        .select({
+          publicId: articleMedia.publicId,
+        })
+        .from(articleMedia)
+        .where(eq(articleMedia.articleId, articleId));
+
+      const publicIdsToClean: string[] = [
+        ...(record.article.coverImagePublicId
+          ? [record.article.coverImagePublicId]
+          : []),
+        ...collectArticleInlineImagePublicIds(record.article.contentDocument),
+        ...attachedInlineMedia.map((media) => media.publicId),
+      ];
+
+      // Explicitly remove `article_media` rows (FK is ON DELETE SET NULL)
+      // because these Cloudinary assets are about to be destroyed.
+      if (attachedInlineMedia.length > 0) {
+        await tx
+          .delete(articleMedia)
+          .where(eq(articleMedia.articleId, articleId));
+      }
 
       // The parent deletion removes the Article and dependent records.
       await tx
@@ -1034,13 +1264,11 @@ class ArticleCommandService {
         })
         .where(eq(users.id, record.contentItem.authorId));
 
-      return publicId;
+      return publicIdsToClean;
     });
 
     // Queue Cloudinary cleanup after the database commit.
-    if (coverImagePublicId) {
-      await this.enqueueMediaCleanup(articleId, [coverImagePublicId]);
-    }
+    await this.enqueueMediaCleanup(articleId, cleanupPublicIds);
   }
 }
 
