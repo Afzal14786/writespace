@@ -3,9 +3,10 @@ import { Request, Response, NextFunction } from "express";
 import { ApiResponse } from "@shared/utils/api-response";
 import { HTTP_STATUS } from "@shared/constants/http-codes";
 
-import type { PublicUser } from "../users/interface/user.interface";
+import type { PublicUser } from "@modules/users/interface/user.interface";
 
 import { interactionsService } from "./interactions.service";
+import type { CreateReportInput } from "./dtos/create-report.dto";
 
 import type { ReactionType } from "./contracts/reaction.types";
 
@@ -265,6 +266,57 @@ class InteractionsController {
         HTTP_STATUS.OK,
         "Comment deleted successfully",
         null,
+      ).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * Canonical content-item reaction endpoint (Posts and Articles).
+   */
+  public setContentItemReaction = async (
+    req: AuthRequest<ReactionBody, unknown, { contentItemId: string }>,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    try {
+      const result = await interactionsService.setContentItemReaction(
+        req.user!.id,
+        req.params.contentItemId,
+        req.body.reactionType,
+      );
+
+      new ApiResponse(
+        res,
+        HTTP_STATUS.OK,
+        "Content reaction updated successfully",
+        result,
+      ).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * Canonical content-item reaction removal endpoint (Posts and Articles).
+   */
+  public removeContentItemReaction = async (
+    req: AuthRequest<unknown, unknown, { contentItemId: string }>,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    try {
+      const result = await interactionsService.removeContentItemReaction(
+        req.user!.id,
+        req.params.contentItemId,
+      );
+
+      new ApiResponse(
+        res,
+        HTTP_STATUS.OK,
+        "Content reaction removed successfully",
+        result,
       ).send();
     } catch (error) {
       next(error);
@@ -677,6 +729,33 @@ class InteractionsController {
         HTTP_STATUS.OK,
         "User post shares fetched successfully",
         shares,
+      ).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  // Reports
+
+  /**
+   * Submit an abuse report against a published Post, Article, or visible Comment.
+   */
+  public createReport = async (
+    req: AuthRequest<CreateReportInput>,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    try {
+      const report = await interactionsService.createReport(
+        req.user!.id,
+        req.body,
+      );
+
+      new ApiResponse(
+        res,
+        HTTP_STATUS.CREATED,
+        "Report submitted successfully",
+        report,
       ).send();
     } catch (error) {
       next(error);
