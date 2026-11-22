@@ -8,11 +8,20 @@ import {
   timestamp,
   uuid,
   varchar,
+  text,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 import { contentItems } from "./content-items";
 import { users } from "./users";
+
+export const COMMENT_MODERATION_STATUSES = [
+  "visible",
+  "hidden_by_auto_mod",
+  "removed",
+] as const;
+export type CommentModerationStatus =
+  (typeof COMMENT_MODERATION_STATUSES)[number];
 
 /**
  * Comments and threaded replies for either a Post or an Article.
@@ -43,6 +52,11 @@ export const comments = pgTable(
       (): AnyPgColumn => comments.id,
       { onDelete: "cascade" },
     ),
+
+    moderationStatus: text("moderation_status")
+      .$type<CommentModerationStatus>()
+      .notNull()
+      .default("visible"),
 
     // Counts are denormalized and must be changed in the same transaction
     // as the corresponding reaction/reply insert or delete.
@@ -77,6 +91,11 @@ export const comments = pgTable(
     check(
       "comments_nonnegative_counters_check",
       sql`${table.reactionCount} >= 0 AND ${table.replyCount} >= 0`,
+    ),
+
+    check(
+      "comments_moderation_status_check",
+      sql`${table.moderationStatus} IN ('visible', 'hidden_by_auto_mod', 'removed')`,
     ),
   ],
 );
