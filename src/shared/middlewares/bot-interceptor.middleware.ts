@@ -5,38 +5,20 @@ import { db } from "../../db";
 import { contentItems, postMedia, posts, users } from "../../db/schema";
 
 import type { ContentDocument } from "../../db/schema/content-document";
+import { extractContentText } from "../../modules/posts/domain/post-content";
 
 import logger from "@config/logger";
 
 /**
- * Converts the structured content document into plain text for
- * social-media preview descriptions.
+ * Converts a structured `ContentDocument` into a single-line plain-text
+ * summary suitable for social-media Open Graph `<meta>` descriptions.
  *
- * Paragraphs contain text/link/mention nodes, while code blocks
- * contain their source code directly.
+ * Delegates block traversal to `extractContentText` so all expanded block
+ * types (paragraphs, code, blockquotes, lists, dividers) are handled
+ * consistently while omitting raw `@mention` UUIDs and link destination URLs.
  */
 function extractPlainText(document: ContentDocument): string {
-  return document.blocks
-    .map((block) => {
-      if (block.type === "code") {
-        return block.code;
-      }
-
-      return block.children
-        .map((node) => {
-          // Mentions store user IDs, not display names.
-          // Avoid exposing raw IDs in the social preview.
-          if (node.type === "mention") {
-            return "";
-          }
-
-          return node.text;
-        })
-        .join("");
-    })
-    .join(" ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return extractContentText(document).replace(/\s+/g, " ").trim();
 }
 
 export const botInterceptor = async (
@@ -60,8 +42,7 @@ export const botInterceptor = async (
     userAgent.includes("instagrambot") ||
     userAgent.includes("redditbot") ||
     userAgent.includes("bot") ||
-    userAgent.includes("scraper") ||
-    userAgent.includes("mozilla/5.0 (x11; ubuntu; linux");
+    userAgent.includes("scraper");
 
   if (postRouteMatch && isBot) {
     const postId = postRouteMatch[1];
