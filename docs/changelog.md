@@ -1,4 +1,10 @@
-# Phase 1 — Batch 1 Changelog
+---
+description: Chronological changelog of the Writespace engineering documentation suite.
+---
+
+# Documentation Changelog
+
+## Phase 1 — Batch 1 Changelog
 
 | Action    | File Path                          | Summary of Changes                                                                                                                                                    |
 | :-------- | :--------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -11,7 +17,7 @@
 | **Added** | `getting-started/configuration.md` | Configuration profiles table, resolved `PORT=8000` default note (Condition 2), cross-field Zod refinements, and `OUTBOX_PROCESSING_ENABLED` flag.                     |
 | **Added** | `getting-started/project-tour.md`  | Guided tour of `src/server.ts` bootstrap, `src/app.ts` middleware flowchart, and an end-to-end reaction-to-Socket.IO trace.                                           |
 
-# Phase 1 Batch 2 — Changelog
+## Phase 1 Batch 2 — Changelog
 
 | Action | File                                  | Summary                                                                                                                                                                                                                                          |
 | ------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -27,7 +33,7 @@
 | Added  | `architecture/cross-cutting.md`       | Documented Zario/Morgan logging, credential redaction, ApiResponse/AppError/errorHandler mappings, JWT+session auth, trusted-origin CSRF, 10 Redis rate limiters, FOR UPDATE lock ordering, and Cache-Control policies.                          |
 | Added  | `architecture/diagrams.md`            | Registered all 23 Mermaid diagrams across the documentation suite with target pages, diagram types, scopes, and authoring rules.                                                                                                                 |
 
-# Phase 1 Batch 3 — Changelog
+## Phase 1 Batch 3 — Changelog
 
 | Action | File                                                         | Summary                                                                                                                                                                                                              |
 | ------ | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -45,7 +51,7 @@
 
 <br/>
 
-# Phase 2 Batch 1 — Changelog
+## Phase 2 Batch 1 — Changelog
 
 | Action | File                               | Summary                                                                                                                                                                                                                                       |
 | ------ | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -61,7 +67,7 @@
 | Added  | `modules/media.md`                 | Cross-cutting guide to `CloudinaryStorageEngine`, `PostMediaService`, `ArticleMediaService`, `media-cleanup` queue/worker, Satori/Resvg OG PNG rendering, and `botInterceptor`.                                                               |
 | Added  | `modules/ai.md`                    | Exact v2 stub page per the locked AI v2 stub policy.                                                                                                                                                                                          |
 
-# Phase 2 Batch 2 — Changelog
+## Phase 2 Batch 2 — Changelog
 
 | Action | File                                    | Summary                                                                                                                                                                                                                                                                                                                           |
 | ------ | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -75,7 +81,7 @@
 | Added  | `backend/caching.md`                    | Documented all Redis key namespaces (`rl:*`, `oauth:state:*`, `auth:register:*`, `bull:*`), lazy `RedisStore` initialization, in-memory `fontCache` (`og-generator.ts`), and HTTP `Cache-Control` policies.                                                                                                                       |
 | Added  | `backend/third-party-integrations.md`   | Documented Cloudinary streaming/cleanup, Nodemailer SMTP timeouts and recipient normalization, Google/GitHub OAuth2 strategies, jsDelivr/DiceBear/UI-Avatars, and the one-line AI v2 stub pointer.                                                                                                                                |
 
-# Phase 2 Batch 3 — Changelog
+## Phase 2 Batch 3 — Changelog
 
 | Action | File                                  | Summary                                                                                                                                                                                                                                                 |
 | ------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -114,9 +120,7 @@ _Phase 2 Batch 3 — all files Added; no modifications(except those files who ar
 | **Added** | `operations/performance-and-scaling.md`  | Defined the ~12 GB OCI VM memory budget table (`mem_limit`, `shared_buffers`, Redis `noeviction`), `DB_POOL_MAX` vs. `NOTIFICATION_WORKER_CONCURRENCY` tuning, single-VM SPOF limitations, and Path A → Path B cutover steps.        |
 | **Added** | `operations/backup-and-recovery.md`      | Authored nightly `pg_dump -Fc` backup script, tested `pg_restore` verification commands, Redis AOF vs. RDB rationale, and PostgreSQL outbox/reconciliation replay behavior.                                                          |
 
-**STOP — Phase 3, Batch 1 (`security/*` and `operations/*.md`) is complete.**
-
-# Phase 3 Batch 2 — Changelog
+## Phase 3 Batch 2 — Changelog
 
 | Action | File                                             | Summary                                                                                                                                                                                                                                                 |
 | ------ | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -132,14 +136,7 @@ _Phase 2 Batch 3 — all files Added; no modifications(except those files who ar
 | Added  | `reference/limitations-and-roadmap.md`           | Full inventory of v1 deferred features (including the AI v2 planned bullet, admin panel, analytics, APM, CI/CD, staging, HA, PgBouncer, offsite backup automation) and 8 verified codebase limitations.                                                 |
 | Added  | `changelog.md`                                   | Root documentation changelog tracking the clean-slate v1.0.0 (`12bc4d7`) documentation build across Phases 1–3.                                                                                                                                         |
 
-## Related
-
-- [Writespace Engineering Documentation](README.md)
-- [API Changelog](api/changelog.md)
-- [ADR Index](decisions/README.md)
-- [Known Limitations & v1 Deferred Roadmap](reference/limitations-and-roadmap.md)
-
-# Phase 4 Batch 1 — Changelog
+## Phase 4 Batch 1 — Changelog
 
 | Action | File                                   | Summary                                                                                                                                                                                                                                  |
 | ------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -153,7 +150,7 @@ _Phase 2 Batch 3 — all files Added; no modifications(except those files who ar
 | Added  | `assets/banners/codebase.svg`          | Authored 1200x260 Codebase Guide section banner with `src/` path-alias tree schematic (save as `.svg`).                                                                                                                                  |
 | Added  | `assets/banners/modules.svg`           | Authored 1200x260 Application Modules section banner with 6-domain modular tile grid (save as `.svg`).                                                                                                                                   |
 
-# Phase 4 Batch 2 — Changelog
+## Phase 4 Batch 2 — Changelog
 
 | Action | File                                    | Summary                                                                                                                                 |
 | ------ | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -166,3 +163,42 @@ _Phase 2 Batch 3 — all files Added; no modifications(except those files who ar
 | Added  | `assets/banners/reference.svg`          | Authored 1200x260 Engineering Reference banner (`PORT`, `DB_POOL_MAX`, `TRUST_PROXY_HOPS`, `ENV_VARS_TOTAL` schematic; save as `.svg`). |
 | Added  | `assets/banners/image-prompts.md`       | Authored 4 optional, understated editorial-technical image-generation prompts with exact hex palette codes and negative prompts.        |
 | Added  | `assets/screenshots/screenshot-spec.md` | Authored 7-item screenshot capture specification table with exact routes, viewports, redaction rules, and filenames.                    |
+
+## Unreleased (`editor/notion_compatable`, `2026-11-22`) — Commit 1A: Schema & `ContentDocument` Expansion
+
+- **Database Schema (`drizzle/0002_chilly_calypso.sql`):**
+  - Added `article_media` (`src/db/schema/article-media.ts`) for tracking inline Article image uploads and orphan cleanup.
+  - Added `content_reports` (`src/db/schema/content-reports.ts`) for user-submitted abuse reports on comments and content items.
+  - Added `comments.moderation_status` (`'visible'`, `'hidden_by_auto_mod'`, `'removed'`) with check constraint in `src/db/schema/comments.ts`.
+  - Added GIN indexes on `posts.tags` and `articles.tags`, plus `content_items_author_type_status_updated_idx`.
+- **`ContentDocument` Contract (`src/db/schema/content-document.ts`):** Expanded `version: 1` in place with `InlineMark` formatting, `PostContentBlock` (`paragraph`, `code`, `blockquote`, `bulletList`, `orderedList`, `divider`), and full Article `ContentBlock` types (`heading`, `callout`, `image`, `table`). Amended `ADR-0002`.
+
+## Unreleased (`editor/notion_compatable`, `2026-11-22`) — Commit 1B: `ContentDocument` Domain, DTOs & Inline Article Media
+
+- **Domain & Validation (`src/modules/articles/`, `src/modules/posts/`):**
+  - Updated `article-content.ts` and `post-content.ts` to traverse all expanded `version: 1` blocks exhaustively; added `collectArticleInlineImagePublicIds` and `hasPublishableArticleContent`.
+  - Expanded Article DTOs (`create-article.dto.ts`, `update-article.dto.ts`) for all 10 block types (`500` blocks max, `25` inline images max, table alignment) and Post DTOs (`create-post.dto.ts`, `update-post.dto.ts`) for the 6-block `PostContentBlock` subset (`http:`/`https:` link protocol check, tag max 50 chars).
+  - Delegated plain-text extraction and read-time calculation in `bot-interceptor.middleware.ts` and `seed-data.ts` to the shared domain helpers.
+- **Inline Article Media & Cover Image Fix:**
+  - Added `POST /api/v1/articles/media/upload` backed by `article_media`, atomic inline image ownership/attachment in `ArticleCommandService`, and post-commit Cloudinary cleanup on update/delete.
+  - Updated `ArticleMediaService.fromDatabase` so externally hosted/seeded covers (`coverImagePublicId: null`) update cleanly without throwing `500`.
+- **Docs Updated:** `modules/content.md`, `modules/media.md`, `api/endpoints/articles.md`, `api/endpoints/posts.md`, `api/changelog.md`.
+
+## Unreleased (`editor/notion_compatable`, `2026-11-22`) — Commit 2: Public Read, Studio Drafts, Discovery & Moderation
+
+- **Auth & Public Reading:** Added `optionalAuthenticate` in `src/shared/middlewares/auth.middleware.ts` and enabled public read access across published Posts, Articles, Profiles, OG images, and visible Comments.
+- **Posts, Articles & Users:** Added `/posts/me`, `/articles/me`, `/articles/tags/popular`, `/users/suggested`, `?tag=` GIN filtering, batch-hydrated `myReaction` / `isSavedByMe` / `author.isFollowingByMe`, and Cloudinary cleanup on replaced/failed user profile/banner uploads.
+- **Interactions:** Filtered public comments by `moderation_status = 'visible'`, added canonical `/content/:contentItemId/reaction` routes, hydrated `GET /saved-content`, and added `POST /api/v1/interactions/reports`.
+- **Docs Updated:** `api/authentication.md`, `api/endpoints/posts.md`, `api/endpoints/articles.md`, `api/endpoints/users.md`, `api/endpoints/interactions.md`, `api/changelog.md`.
+
+## Unreleased (`editor/notion_compatable`, `2026-11-22`) — Commit 3: Crawler Fix & Users Docs Sync
+
+- **Bot Interceptor (`src/shared/middlewares/bot-interceptor.middleware.ts`):** Removed the overly broad `mozilla/5.0 (x11; ubuntu; linux` match from `isBot` so standard Ubuntu desktop browsers are no longer served raw Open Graph HTML.
+- **Docs Updated:** `api/endpoints/users.md`, `modules/media.md`.
+
+## Related
+
+- [Writespace Engineering Documentation](README.md)
+- [API Changelog](api/changelog.md)
+- [ADR Index](decisions/README.md)
+- [Known Limitations & v1 Deferred Roadmap](reference/limitations-and-roadmap.md)
