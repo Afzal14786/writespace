@@ -62,37 +62,35 @@ Both content types are built around a shared content identity, allowing common p
 
 ### Content Management
 
-- Create and manage Posts.
-- Create and manage long-form Articles.
-- Structured content documents.
-- Draft, scheduled, and published content states.
-- Slug generation for Articles.
-- Media attachments and cover image management.
-- Social sharing preview metadata.
+- Create and manage short-form Posts and long-form Articles.
+- Notion-compatible structured `ContentDocument` (`version: 1`) supporting headings, code blocks with filenames, blockquotes, callouts, lists, dividers, tables, inline images, and text formatting marks.
+- Draft, scheduled, and published content states with author studio endpoints (`/posts/me`, `/articles/me`).
+- Public reading for published content, GIN-indexed tag filtering (`?tag=`), and popular tag discovery.
+- Slug generation for Articles and optimistic concurrency control.
+- Cover image management, Post media attachments (`post_media`), and tracked inline Article images (`article_media`) with automated Cloudinary cleanup.
+- Social sharing preview metadata and dynamic Open Graph profile cards.
 
-### Social Interactions
+### Social Interactions & Moderation
 
-- Multiple reaction types.
-- Commenting and threaded replies.
-- Comment reactions.
-- Save content for later.
+- Multiple reaction types (`like`, `love`, `laugh`, `celebrate`, `support`, `sad`, `angry`) with canonical `/content/:contentItemId/reaction` routes.
+- Publicly readable visible comments (`moderation_status = 'visible'`) and threaded replies.
+- Comment reactions and user follow relationships.
+- Hydrated saved content bookmarks (`/saved-content`) for Posts and Articles.
+- Content and comment abuse reporting (`POST /api/v1/interactions/reports`).
 - Share content across platforms.
-- User follow relationships.
 - Shared interaction architecture for Posts and Articles.
 
 ### Authentication and Users
 
-- User authentication.
-- OTP-based verification workflows.
-- Password recovery and reset.
-- User account management.
-- Protected API operations.
-- Request authentication and validation middleware.
+- User authentication with server-managed sessions and refresh token rotation.
+- Optional authentication (`optionalAuthenticate`) for public-readable feeds, profiles, and comments.
+- Suggested author discovery (`/users/suggested`) and user search.
+- OTP-based verification workflows, password recovery, and account management.
+- Automatic Cloudinary cleanup for replaced avatar and banner images.
 
 ### Notifications and Background Processing
 
-- Notification management.
-- Separate notification and delivery records.
+- Notification management with separate notification and delivery records.
 - Background processing using BullMQ and Redis.
 - Dedicated email, media, interaction, and notification queue infrastructure.
 - Worker-based asynchronous execution.
