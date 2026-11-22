@@ -107,6 +107,13 @@ export const contentItems = pgTable(
       "content_items_nonnegative_counters_check",
       sql`${table.viewCount} >= 0 AND ${table.reactionCount} >= 0 AND ${table.commentCount} >= 0 AND ${table.shareCount} >= 0 AND ${table.version} >= 1`,
     ),
+
+    index("content_items_author_type_status_updated_idx").on(
+      table.authorId,
+      table.contentType,
+      table.status,
+      table.updatedAt,
+    ),
   ],
 );
 
