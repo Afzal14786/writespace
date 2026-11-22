@@ -29,6 +29,9 @@ import { authSessions } from "./auth-sessions";
 import { refreshTokens } from "./refresh-tokens";
 import { securityEvents } from "./security-events";
 
+import { articleMedia } from "./article-media";
+import { contentReports } from "./content-reports";
+
 /**
  * Drizzle relations mirror the foreign keys defined in each table.
  * The table schemas define the actual database constraints.
@@ -377,5 +380,23 @@ export const securityEventsRelations = relations(securityEvents, ({ one }) => ({
   session: one(authSessions, {
     fields: [securityEvents.sessionId],
     references: [authSessions.id],
+  }),
+}));
+
+export const articleMediaRelations = relations(articleMedia, ({ one }) => ({
+  user: one(users, {
+    fields: [articleMedia.userId],
+    references: [users.id],
+  }),
+  article: one(articles, {
+    fields: [articleMedia.articleId],
+    references: [articles.id],
+  }),
+}));
+
+export const contentReportsRelations = relations(contentReports, ({ one }) => ({
+  reporter: one(users, {
+    fields: [contentReports.reporterId],
+    references: [users.id],
   }),
 }));
