@@ -6,7 +6,7 @@ import { ArticleContentDocumentSchema } from "./create-article.dto";
  * Validate a URL-friendly Article slug.
  *
  * Slugs use lowercase letters, numbers, and hyphens.
- * The command service is responsible for checking uniqueness.
+ * The command service checks uniqueness and blocks slug changes after publish.
  */
 const ArticleSlugSchema = z
   .string()
@@ -43,7 +43,7 @@ export const UpdateArticleSchema = z.object({
        * Explicitly supplied slug.
        *
        * If omitted, the existing slug remains unchanged.
-       * Uniqueness is checked by the command service.
+       * Uniqueness and immutability after publishing are checked by the command service.
        */
       slug: ArticleSlugSchema.optional(),
 
@@ -60,9 +60,11 @@ export const UpdateArticleSchema = z.object({
         .optional(),
 
       /**
-       * Updated structured Article document.
+       * Updated structured Article document (supports all expanded `version: 1` blocks).
        *
-       * The same document structure is used during creation.
+       * Inline image blocks are validated for URL/publicId shape here; ownership
+       * checks, `article_media` linking, and cleanup of removed inline images are
+       * handled in `ArticleCommandService.updateArticle`.
        */
       contentDocument: ArticleContentDocumentSchema.optional(),
 
@@ -133,8 +135,8 @@ export const UpdateArticleSchema = z.object({
       /**
        * Explicitly remove the current cover image.
        *
-       * The command service will delete the database reference and
-       * enqueue the corresponding Cloudinary asset for cleanup.
+       * The command service deletes the database reference and enqueues
+       * the corresponding Cloudinary asset for cleanup.
        */
       removeCoverImage: z.boolean().optional(),
     })
@@ -158,12 +160,11 @@ export const UpdateArticleSchema = z.object({
       /**
        * A cover image cannot be uploaded and removed in the same update.
        *
-       * The command service/controller will also enforce this when
-       * processing the uploaded cover-image file.
+       * The controller/command service enforces this conflict check when
+       * a new cover file is attached to the multipart request.
        */
       if (data.removeCoverImage === true) {
-        // This is a body-level removal instruction.
-        // The controller will reject it if a new cover file is uploaded.
+        // Body-level removal flag validated alongside req.file in controller/service.
       }
     }),
 });

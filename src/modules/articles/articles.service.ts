@@ -9,16 +9,21 @@ import {
   articleCommandService,
   type CreateArticleData,
   type UpdateArticleData,
+  type UploadedArticleInlineMedia,
 } from "./services/article-command.service";
 
-import { articleQueryService } from "./services/article-query.service";
+import {
+  articleQueryService,
+  type ArticleStatusFilter,
+  type PopularTag,
+} from "./services/article-query.service";
 
 import { articlePreviewService } from "./services/article-preview.service";
 
 /**
  * Platforms supported by the Writespace sharing service.
  *
- * `generic` represents copying or directly opening the canonical
+ * generic represents copying or directly opening the canonical
  * Article URL without using a platform-specific composer.
  */
 const SHARE_PLATFORMS = [
@@ -58,9 +63,6 @@ function normalizePlatform(platform: string): SharePlatform {
 
 /**
  * Prepare a short text value for sharing interfaces.
- *
- * Some platforms impose their own text-length restrictions.
- * The URL is passed separately where the platform supports it.
  */
 function truncateShareText(value: string, maxLength = 240): string {
   const characters = Array.from(value);
@@ -77,8 +79,19 @@ function truncateShareText(value: string, maxLength = 240): string {
 
 class ArticleService {
   /**
-   * Retrieve an Article and return its complete representation
-   * immediately after successful creation.
+   * Register an inline Article image uploaded from the block editor
+   * (POST /api/v1/articles/media/upload).
+   */
+  public async uploadInlineImage(
+    userId: string,
+    url: string,
+    publicId: string,
+  ): Promise<UploadedArticleInlineMedia> {
+    return articleCommandService.registerInlineImage(userId, url, publicId);
+  }
+
+  /**
+   * Create an Article and return its complete representation immediately.
    */
   public async createArticle(authorId: string, data: CreateArticleData) {
     const articleId = await articleCommandService.createArticle(authorId, data);
@@ -88,8 +101,6 @@ class ArticleService {
 
   /**
    * Retrieve an Article by its public slug.
-   *
-   * This is the primary lookup used by public Article pages.
    */
   public async getArticleBySlug(slug: string, requesterId?: string) {
     return articleQueryService.getArticleBySlug(slug, requesterId);
@@ -97,37 +108,57 @@ class ArticleService {
 
   /**
    * Retrieve an Article by its database UUID.
-   *
-   * Useful for internal operations and returning Article data
-   * immediately after creation or modification.
    */
   public async getArticleById(articleId: string, requesterId?: string) {
     return articleQueryService.getArticleById(articleId, requesterId);
   }
 
   /**
-   * Retrieve the paginated public Article feed.
+   * Retrieve the paginated public Article feed with optional author and tag filters.
    */
   public async getArticles(
     limit: number,
     cursor?: string,
     requesterId?: string,
     authorIdFilter?: string,
+    tagFilter?: string,
   ) {
     return articleQueryService.getArticles(
       limit,
       cursor,
       requesterId,
       authorIdFilter,
+      tagFilter,
     );
   }
 
   /**
+   * Retrieve a paginated list of Articles authored by the authenticated user
+   * (draft, scheduled, or published), ordered by most recently updated.
+   */
+  public async getMyArticles(
+    authorId: string,
+    limit: number,
+    statusFilter?: ArticleStatusFilter,
+    cursor?: string,
+  ) {
+    return articleQueryService.getMyArticles(
+      authorId,
+      limit,
+      statusFilter,
+      cursor,
+    );
+  }
+
+  /**
+   * Retrieve the top tags across published Articles and Posts.
+   */
+  public async getPopularTags(limit = 15): Promise<PopularTag[]> {
+    return articleQueryService.getPopularTags(limit);
+  }
+
+  /**
    * Update an Article and return its latest representation.
-   *
-   * The command service handles ownership validation, lifecycle
-   * transitions, document updates, mentions, slug changes,
-   * and cover-image synchronization.
    */
   public async updateArticle(
     articleId: string,
@@ -140,20 +171,14 @@ class ArticleService {
   }
 
   /**
-   * Permanently delete an Article.
-   *
-   * Database deletion and Cloudinary cleanup are handled
-   * by the command service.
+   * Permanently delete an Article and enqueue cover/inline media cleanup.
    */
   public async deleteArticle(articleId: string, userId: string): Promise<void> {
     await articleCommandService.deleteArticle(articleId, userId);
   }
 
   /**
-   * Retrieve public social-preview information for an Article.
-   *
-   * Draft and scheduled Articles are never exposed through
-   * the public preview service.
+   * Retrieve public social-preview metadata for a published Article.
    */
   public async getPublicArticlePreview(slug: string) {
     return articlePreviewService.getPublicArticlePreview(slug);
@@ -161,10 +186,6 @@ class ArticleService {
 
   /**
    * Ensure an Article is published before allowing public engagement.
-   *
-   * The query service handles Article visibility, including private
-   * Articles. This additional check prevents an owner from liking
-   * or sharing their own unpublished Article.
    */
   private async getPublishedArticle(articleId: string, userId: string) {
     const article = await this.getArticleById(articleId, userId);
@@ -178,8 +199,6 @@ class ArticleService {
 
   /**
    * Toggle Like on a published Article.
-   *
-   * Uses the same atomic interaction operation as Posts.
    */
   public async likeArticle(
     articleId: string,
@@ -198,11 +217,7 @@ class ArticleService {
   }
 
   /**
-   * Generate a platform-specific sharing URL and record
-   * the corresponding share interaction.
-   *
-   * This creates a pre-filled sharing destination.
-   * It does not publish a post directly on the external platform.
+   * Generate a platform-specific sharing URL and record the share interaction.
    */
   public async shareArticle(
     articleId: string,
@@ -218,12 +233,6 @@ class ArticleService {
 
     const clientUrl = env.CLIENT_URL || "https://writespace.com";
 
-    /*
-     * Articles use their stable public slug.
-     *
-     * The frontend route is expected to be:
-     * /articles/:slug
-     */
     const canonicalUrl = new URL(
       `/articles/${encodeURIComponent(article.slug)}`,
       `${clientUrl.replace(/\/+$/, "")}/`,
@@ -236,75 +245,59 @@ class ArticleService {
     switch (normalizedPlatform) {
       case "linkedin": {
         const url = new URL("https://www.linkedin.com/sharing/share-offsite/");
-
         url.searchParams.set("url", canonicalUrl);
-
         shareUrl = url.toString();
         break;
       }
 
       case "x": {
         const url = new URL("https://twitter.com/intent/tweet");
-
         url.searchParams.set("text", shareTitle);
         url.searchParams.set("url", canonicalUrl);
-
         shareUrl = url.toString();
         break;
       }
 
       case "whatsapp": {
         const message = `${shareTitle}\n${canonicalUrl}`;
-
         const url = new URL("https://wa.me/");
-
         url.searchParams.set("text", message);
-
         shareUrl = url.toString();
         break;
       }
 
       case "facebook": {
         const url = new URL("https://www.facebook.com/sharer/sharer.php");
-
         url.searchParams.set("u", canonicalUrl);
-
         shareUrl = url.toString();
         break;
       }
 
       case "reddit": {
         const url = new URL("https://www.reddit.com/submit");
-
         url.searchParams.set("url", canonicalUrl);
         url.searchParams.set("title", shareTitle);
-
         shareUrl = url.toString();
         break;
       }
 
       case "telegram": {
         const url = new URL("https://t.me/share/url");
-
         url.searchParams.set("url", canonicalUrl);
         url.searchParams.set("text", shareTitle);
-
         shareUrl = url.toString();
         break;
       }
 
       case "bluesky": {
         const url = new URL("https://bsky.app/intent/compose");
-
         url.searchParams.set("text", `${shareTitle}\n${canonicalUrl}`);
-
         shareUrl = url.toString();
         break;
       }
 
       case "pinterest": {
         const url = new URL("https://www.pinterest.com/pin/create/button/");
-
         url.searchParams.set("url", canonicalUrl);
         url.searchParams.set("description", shareTitle);
 
@@ -318,10 +311,8 @@ class ArticleService {
 
       case "email": {
         const url = new URL("mailto:");
-
         url.searchParams.set("subject", shareTitle);
         url.searchParams.set("body", canonicalUrl);
-
         shareUrl = url.toString();
         break;
       }
@@ -332,11 +323,6 @@ class ArticleService {
         break;
     }
 
-    /*
-     * Record the share against the shared content identity.
-     * This supports both Articles and Posts without using the
-     * legacy Post-specific share contract.
-     */
     await interactionsService.createContentItemShare({
       actorId: userId,
       contentItemId: articleId,

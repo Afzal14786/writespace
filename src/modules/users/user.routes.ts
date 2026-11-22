@@ -2,7 +2,11 @@ import { Router, type RequestHandler } from "express";
 import { AppError } from "@shared/utils/app.error";
 import { HTTP_STATUS } from "@shared/constants/http-codes";
 import { UserController } from "./user.controller";
-import { authenticate, authorize } from "@shared/middlewares/auth.middleware";
+import {
+  authenticate,
+  authorize,
+  optionalAuthenticate,
+} from "@shared/middlewares/auth.middleware";
 import { validate } from "@shared/middlewares/validate.middleware";
 import { parseFormDataJson } from "@shared/middlewares/parse-form-data.middleware";
 import { upload } from "@shared/middlewares/upload.middleware";
@@ -14,7 +18,7 @@ const router = Router();
 /**
  * Allows profile updates only for the account owner or an administrator.
  *
- * This must execute before Multer/Cloudinary to avoid unauthorized uploads.
+ * Executes before Multer/Cloudinary to prevent unauthorized asset uploads.
  */
 const authorizeProfileOwnerOrAdmin: RequestHandler = (req, _res, next) => {
   if (!req.user?.id) {
@@ -39,25 +43,34 @@ const authorizeProfileOwnerOrAdmin: RequestHandler = (req, _res, next) => {
  * @route   GET /api/v1/users/check-username
  * @desc    Check if a username is available during registration
  * @access  Public
- *
- * This endpoint remains public because it is used during registration.
  */
 router.get("/check-username", UserController.checkUsername);
 
 /**
+ * @route   GET /api/v1/users/suggested
+ * @desc    Retrieve suggested active authors for discovery widgets
+ * @access  Public (optional auth excludes caller & already-followed authors)
+ */
+router.get(
+  "/suggested",
+  optionalAuthenticate,
+  UserController.getSuggestedUsers,
+);
+
+/**
  * @route   GET /api/v1/users/og/:username
- * @desc    Generate a profile Open Graph image
- * @access  Private
+ * @desc    Generate a dynamic profile Open Graph PNG image
+ * @access  Public (optional auth for crawlers & SSR link previews)
  */
 router.get(
   "/og/:username",
-  authenticate,
+  optionalAuthenticate,
   UserController.getProfileDynamicOgImage,
 );
 
 /**
  * @route   GET /api/v1/users/search
- * @desc    Search users by username or fullname
+ * @desc    Search active users by username or fullname
  * @access  Private
  */
 router.get("/search", authenticate, UserController.searchUsers);
@@ -83,13 +96,14 @@ router.put(
 
 /**
  * @route   GET /api/v1/users/profile/:username
- * @desc    Get another user's profile
- * @access  Private
- *
- * Every profile requires authentication, irrespective of its
- * public/private visibility setting.
+ * @desc    Get a user's public profile
+ * @access  Public (optional auth populates isFollowingByMe)
  */
-router.get("/profile/:username", authenticate, UserController.getProfile);
+router.get(
+  "/profile/:username",
+  optionalAuthenticate,
+  UserController.getProfile,
+);
 
 /**
  * @route   POST /api/v1/users/:id/follow
@@ -100,7 +114,7 @@ router.post("/:id/follow", authenticate, UserController.toggleFollow);
 
 /**
  * @route   PUT /api/v1/users/:id
- * @desc    Update profile fields (Fullname, Bio, Images)
+ * @desc    Update profile fields (Fullname, Bio, Social Links, Avatar/Banner Images)
  * @access  Private (Owner/Admin)
  */
 router.put(

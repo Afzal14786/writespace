@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 
 import { db } from "../../db";
-import { contentItems, posts } from "../../db/schema";
+import { contentItems, posts } from "@db/schema";
 
 import { AppError } from "@shared/utils/app.error";
 import { HTTP_STATUS } from "@shared/constants/http-codes";
@@ -11,7 +11,10 @@ import { interactionsService } from "../interactions/interactions.service";
 
 import { extractContentText } from "./domain/post-content";
 
-import { postQueryService } from "./services/post-query.service";
+import {
+  postQueryService,
+  type PostStatusFilter,
+} from "./services/post-query.service";
 
 import {
   postCommandService,
@@ -45,21 +48,36 @@ class PostService {
   /**
    * Retrieve a paginated feed of published Posts.
    *
-   * The optional author filter allows the same query service to support
-   * author-specific Post listings.
+   * Supports optional author filtering (`authorIdFilter`) and GIN-indexed
+   * tag filtering (`tagFilter`).
    */
   public async getPosts(
     limit: number,
     cursor?: string,
     requesterId?: string,
     authorIdFilter?: string,
+    tagFilter?: string,
   ) {
     return postQueryService.getPosts(
       limit,
       cursor,
       requesterId,
       authorIdFilter,
+      tagFilter,
     );
+  }
+
+  /**
+   * Retrieve a paginated list of Posts authored by the authenticated user
+   * (`draft`, `scheduled`, or `published`), ordered by most recently updated.
+   */
+  public async getMyPosts(
+    authorId: string,
+    limit: number,
+    statusFilter?: PostStatusFilter,
+    cursor?: string,
+  ) {
+    return postQueryService.getMyPosts(authorId, limit, statusFilter, cursor);
   }
 
   /**
@@ -110,14 +128,12 @@ class PostService {
       status: reaction.isReacted ? "liked" : "unliked",
     };
   }
+
   /**
    * Generate a platform-specific sharing URL and record the interaction.
    *
-   * Short Posts no longer have slugs or titles. Their canonical URL
-   * therefore uses the stable Post ID.
-   *
-   * Only published Posts can be shared because drafts and scheduled
-   * Posts are not publicly accessible.
+   * Short Posts have no slugs or titles; their canonical URL uses the stable
+   * Post UUID. Only published Posts can be shared.
    */
   public async sharePost(
     postId: string,
@@ -150,10 +166,7 @@ class PostService {
     const baseUrl = env.CLIENT_URL || "https://writespace.com";
 
     /*
-     * Use the Post ID instead of a slug.
-     *
-     * This assumes the frontend's canonical Post detail route is:
-     * /posts/:postId
+     * Canonical frontend Post detail route: /posts/:postId
      */
     const postUrl = new URL(
       `/posts/${postId}`,
@@ -163,8 +176,7 @@ class PostService {
     const normalizedPlatform = platform.trim().toLowerCase();
 
     /*
-     * The structured document has no title field.
-     * Extract readable text for platforms that support a share caption.
+     * Short Posts have no title; extract plain text for share captions.
      */
     const shareText = extractContentText(post.contentDocument)
       .trim()

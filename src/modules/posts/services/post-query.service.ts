@@ -6,26 +6,52 @@ import { db } from "../../../db";
 import {
   contentItems,
   contentReactions,
+  contentSaves,
   follows,
   postMedia,
   posts,
   users,
-} from "../../../db/schema";
+} from "@db/schema";
 
-import type { PostMedia } from "../../../db/schema";
+import type { PostMedia } from "@db/schema";
 
 import { AppError } from "@shared/utils/app.error";
 import { HTTP_STATUS } from "@shared/constants/http-codes";
 
+/** Allowed lifecycle status filters for author-owned Post queries (GET /posts/me). */
+export const POST_STATUS_FILTERS = ["draft", "scheduled", "published"] as const;
+export type PostStatusFilter = (typeof POST_STATUS_FILTERS)[number];
+
+/** Reaction union inferred directly from content_reactions.reaction_type. */
+export type PostReactionType =
+  (typeof contentReactions.$inferSelect)["reactionType"];
+
+/** Lookup maps returned by internal batch-hydration helpers. */
+type PostMediaLookup = Map<string, PostMedia[]>;
+type PostReactionLookup = Map<string, PostReactionType>;
+type StringIdSet = Set<string>;
+
 /**
- * The pagination cursor contains the exact publication timestamp
- * and Post ID of the last item returned on the previous page.
+ * Pagination cursor for the public published Post feed.
  *
- * Both values are required because multiple Posts can share the
- * same publication timestamp.
+ * Both fields are required because multiple Posts can share the
+ * same publication timestamp:
+ * - publishDate controls primary descending order.
+ * - id provides a deterministic tie-breaker.
  */
 interface PostCursor {
   publishDate: string;
+  id: string;
+}
+
+/**
+ * Pagination cursor for author-owned Posts (GET /posts/me).
+ *
+ * Draft and scheduled Posts have publish_date = NULL, so /posts/me
+ * paginates by (updatedAt DESC, id DESC) instead of publishDate.
+ */
+interface MyPostCursor {
+  updatedAt: string;
   id: string;
 }
 
@@ -33,30 +59,26 @@ const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * PostgreSQL timestamps can have microsecond precision.
- *
- * The SQL cursor timestamp is formatted with exactly six fractional
- * digits to preserve that precision during pagination.
+ * PostgreSQL timestamps preserve microsecond precision.
+ * Cursor timestamps are serialized with six fractional digits so keyset
+ * comparisons never skip or repeat rows across pages.
  */
 const CURSOR_DATE_REGEX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 
+/** Maximum tag length accepted by ?tag= filtering (matches DTO tag cap). */
+const MAX_TAG_FILTER_LENGTH = 50;
+
 /**
- * Encode cursor data as Base64URL.
- *
- * The client should treat the returned cursor as opaque and send it
- * back unchanged when requesting the next page.
+ * Encode public feed cursor data as Base64URL.
+ * Clients must treat cursors as opaque strings and send them back unchanged.
  */
 function encodeCursor(cursor: PostCursor): string {
   return Buffer.from(JSON.stringify(cursor)).toString("base64url");
 }
 
 /**
- * Decode and validate a pagination cursor before using its values
- * in the database query.
- *
- * Validation is important because cursor values are supplied by clients.
- * Malformed values should produce a controlled 400 response rather
- * than an unexpected database error.
+ * Decode and validate a public feed pagination cursor.
+ * Rejects malformed client input with a controlled 400 Bad Request.
  */
 function decodeCursor(value: string): PostCursor {
   try {
@@ -90,21 +112,56 @@ function decodeCursor(value: string): PostCursor {
   }
 }
 
+/**
+ * Encode /posts/me cursor data as Base64URL.
+ */
+function encodeMyPostCursor(cursor: MyPostCursor): string {
+  return Buffer.from(JSON.stringify(cursor)).toString("base64url");
+}
+
+/**
+ * Decode and validate a /posts/me pagination cursor ({ updatedAt, id }).
+ */
+function decodeMyPostCursor(value: string): MyPostCursor {
+  try {
+    const decoded: unknown = JSON.parse(
+      Buffer.from(value, "base64url").toString("utf8"),
+    );
+
+    if (
+      typeof decoded !== "object" ||
+      decoded === null ||
+      !("updatedAt" in decoded) ||
+      !("id" in decoded) ||
+      typeof decoded.updatedAt !== "string" ||
+      typeof decoded.id !== "string" ||
+      !CURSOR_DATE_REGEX.test(decoded.updatedAt) ||
+      Number.isNaN(Date.parse(decoded.updatedAt)) ||
+      !UUID_REGEX.test(decoded.id)
+    ) {
+      throw new Error("Invalid cursor payload");
+    }
+
+    return {
+      updatedAt: decoded.updatedAt,
+      id: decoded.id,
+    };
+  } catch {
+    throw new AppError(
+      HTTP_STATUS.BAD_REQUEST,
+      "Invalid post pagination cursor",
+    );
+  }
+}
+
 class PostQueryService {
   /**
-   * Fetch image attachments for one or more Posts.
+   * Batch-load ordered image attachments from post_media for a set of Posts.
    *
-   * Media records are stored separately in post_media. This method
-   * groups the records by Post ID so callers can attach the correct
-   * ordered media collection to each Post.
-   *
-   * A single query is used for a feed page instead of issuing one
-   * media query for every Post (avoiding the N+1 query problem).
+   * Executes one query per page instead of one query per Post (no N+1).
    */
-  private async getMediaByPostIds(
-    postIds: string[],
-  ): Promise<Map<string, PostMedia[]>> {
-    const mediaByPostId = new Map<string, PostMedia[]>();
+  private async getMediaByPostIds(postIds: string[]): Promise<PostMediaLookup> {
+    const mediaByPostId: PostMediaLookup = new Map();
 
     if (postIds.length === 0) {
       return mediaByPostId;
@@ -118,9 +175,7 @@ class PostQueryService {
 
     for (const media of mediaRecords) {
       const existingMedia = mediaByPostId.get(media.postId) ?? [];
-
       existingMedia.push(media);
-
       mediaByPostId.set(media.postId, existingMedia);
     }
 
@@ -128,18 +183,118 @@ class PostQueryService {
   }
 
   /**
-   * Fetch one Post by ID.
+   * Batch-load the requester's exact reaction type (myReaction) across a set
+   * of Posts from content_reactions.
+   *
+   * Returns an empty map when the request is unauthenticated.
+   */
+  private async getReactionsByPostIds(
+    postIds: string[],
+    requesterId?: string,
+  ): Promise<PostReactionLookup> {
+    const reactionsByPostId: PostReactionLookup = new Map();
+
+    if (!requesterId || postIds.length === 0) {
+      return reactionsByPostId;
+    }
+
+    const rows = await db
+      .select({
+        contentItemId: contentReactions.contentItemId,
+        reactionType: contentReactions.reactionType,
+      })
+      .from(contentReactions)
+      .where(
+        and(
+          eq(contentReactions.userId, requesterId),
+          inArray(contentReactions.contentItemId, postIds),
+        ),
+      );
+
+    for (const row of rows) {
+      reactionsByPostId.set(row.contentItemId, row.reactionType);
+    }
+
+    return reactionsByPostId;
+  }
+
+  /**
+   * Batch-load which Posts in the current page are bookmarked by the requester
+   * in content_saves.
+   *
+   * Returns an empty set when the request is unauthenticated.
+   */
+  private async getSavedPostIds(
+    postIds: string[],
+    requesterId?: string,
+  ): Promise<StringIdSet> {
+    if (!requesterId || postIds.length === 0) {
+      return new Set<string>();
+    }
+
+    const rows = await db
+      .select({
+        contentItemId: contentSaves.contentItemId,
+      })
+      .from(contentSaves)
+      .where(
+        and(
+          eq(contentSaves.userId, requesterId),
+          inArray(contentSaves.contentItemId, postIds),
+        ),
+      );
+
+    return new Set(rows.map((row) => row.contentItemId));
+  }
+
+  /**
+   * Batch-load which authors on the current page are followed by the requester.
+   *
+   * Checks only the unique authorIds present on this page rather than loading
+   * the requester's entire following list.
+   */
+  private async getFollowedAuthorIds(
+    authorIds: string[],
+    requesterId?: string,
+  ): Promise<StringIdSet> {
+    if (!requesterId || authorIds.length === 0) {
+      return new Set<string>();
+    }
+
+    const uniqueAuthorIds = [...new Set(authorIds)];
+
+    const rows = await db
+      .select({
+        followingId: follows.followingId,
+      })
+      .from(follows)
+      .where(
+        and(
+          eq(follows.followerId, requesterId),
+          inArray(follows.followingId, uniqueAuthorIds),
+        ),
+      );
+
+    return new Set(rows.map((row) => row.followingId));
+  }
+
+  /**
+   * Fetch one Post by UUID.
    *
    * Visibility rules:
-   * - The owner can view their own draft, scheduled, and published Posts.
-   * - Other users can only view published Posts.
-   * - Missing and inaccessible Posts both return 404 to avoid exposing
-   *   the existence of private content.
+   * - Published Posts are publicly readable (authenticated or guest).
+   * - Draft and scheduled Posts are readable only by their owner.
+   * - Missing and inaccessible Posts both return 404 to avoid leaking
+   *   private draft existence.
    *
-   * The result includes the author profile, ordered media attachments,
-   * and whether the requester has liked this Post.
+   * Returns ordered media, myReaction, backward-compatible isLikedByMe,
+   * isSavedByMe, and author (including isFollowingByMe).
    */
   public async getPost(postId: string, requesterId?: string) {
+    if (!UUID_REGEX.test(postId)) {
+      throw new AppError(HTTP_STATUS.BAD_REQUEST, "Invalid Post ID");
+    }
+
     const [row] = await db
       .select({
         post: {
@@ -167,23 +322,6 @@ class PostQueryService {
           fullname: users.fullname,
           profileImageUrl: users.profileImageUrl,
         },
-
-        /*
-         * Keep the existing `isLikedByMe` response property for API
-         * compatibility. A reaction of another type does not count as
-         * a like.
-         */
-        isLikedByMe: requesterId
-          ? sql<boolean>`
-              EXISTS (
-                SELECT 1
-                FROM ${contentReactions}
-                WHERE ${contentReactions.contentItemId} = ${contentItems.id}
-                  AND ${contentReactions.userId} = ${requesterId}
-                  AND ${contentReactions.reactionType} = 'like'
-              )
-            `.mapWith(Boolean)
-          : sql<boolean>`false`.mapWith(Boolean),
       })
       .from(contentItems)
       .innerJoin(posts, eq(posts.id, contentItems.id))
@@ -205,34 +343,48 @@ class PostQueryService {
       throw new AppError(HTTP_STATUS.NOT_FOUND, "Post not found");
     }
 
-    // Fetch media only after confirming that the requester can view the Post.
-    const mediaByPostId = await this.getMediaByPostIds([postId]);
+    // Fetch attachments and requester interaction state in parallel only after
+    // confirming visibility.
+    const [mediaByPostId, reactionsByPostId, savedPostIds, followedAuthorIds] =
+      await Promise.all([
+        this.getMediaByPostIds([postId]),
+        this.getReactionsByPostIds([postId], requesterId),
+        this.getSavedPostIds([postId], requesterId),
+        this.getFollowedAuthorIds([row.post.authorId], requesterId),
+      ]);
+
+    const myReaction = reactionsByPostId.get(postId) ?? null;
 
     return {
       ...row.post,
       media: mediaByPostId.get(postId) ?? [],
-      isLikedByMe: row.isLikedByMe,
-      author: row.author,
+      myReaction,
+      isLikedByMe: myReaction === "like",
+      isSavedByMe: savedPostIds.has(postId),
+      author: {
+        ...row.author,
+        isFollowingByMe: followedAuthorIds.has(row.post.authorId),
+      },
     };
   }
 
   /**
-   * Fetch a paginated feed of published Posts.
+   * Fetch a paginated public feed of published Posts.
    *
-   * Pagination uses the tuple:
+   * Supports:
+   * - Unauthenticated and authenticated callers (optionalAuthenticate).
+   * - Keyset pagination on (publishDate DESC, id DESC).
+   * - Optional authorIdFilter (profile Posts tab).
+   * - Optional tagFilter using PostgreSQL GIN index posts_tags_gin_idx.
    *
-   *     (publishDate, id)
-   *
-   * Both fields are ordered descending. The Post ID acts as a stable
-   * tie-breaker when two Posts have the same publication timestamp.
-   *
-   * One additional row is fetched to determine whether another page exists.
+   * One extra row (limit + 1) is fetched to determine whether another page exists.
    */
   public async getPosts(
     limit: number,
     cursor?: string,
     requesterId?: string,
     authorIdFilter?: string,
+    tagFilter?: string,
   ) {
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
       throw new AppError(
@@ -245,15 +397,17 @@ class PostQueryService {
       throw new AppError(HTTP_STATUS.BAD_REQUEST, "Invalid author ID");
     }
 
+    const normalizedTag = tagFilter?.trim() || undefined;
+
+    if (normalizedTag && normalizedTag.length > MAX_TAG_FILTER_LENGTH) {
+      throw new AppError(
+        HTTP_STATUS.BAD_REQUEST,
+        `Tag filter cannot exceed ${MAX_TAG_FILTER_LENGTH} characters`,
+      );
+    }
+
     const decodedCursor = cursor ? decodeCursor(cursor) : undefined;
 
-    /**
-     * Select Post-specific and shared content fields separately.
-     *
-     * `cursorPublishDate` is an internal field used only to generate
-     * the next pagination cursor. It is removed before returning the
-     * response to the caller.
-     */
     const selectFields = {
       id: posts.id,
       contentDocument: posts.contentDocument,
@@ -269,7 +423,7 @@ class PostQueryService {
       createdAt: contentItems.createdAt,
       updatedAt: contentItems.updatedAt,
 
-      // Preserve microseconds for stable pagination across pages.
+      // Preserve microseconds for deterministic keyset pagination.
       cursorPublishDate: sql<string>`
         to_char(
           ${contentItems.publishDate} AT TIME ZONE 'UTC',
@@ -280,30 +434,8 @@ class PostQueryService {
       authorUsername: users.username,
       authorProfileImage: users.profileImageUrl,
       authorFullname: users.fullname,
-
-      /**
-       * Preserve the old API property while reading reactions from
-       * the shared content_reactions table.
-       */
-      isLikedByMe: requesterId
-        ? sql<boolean>`
-            EXISTS (
-              SELECT 1
-              FROM ${contentReactions}
-              WHERE ${contentReactions.contentItemId} = ${contentItems.id}
-                AND ${contentReactions.userId} = ${requesterId}
-                AND ${contentReactions.reactionType} = 'like'
-            )
-          `.mapWith(Boolean)
-        : sql<boolean>`false`.mapWith(Boolean),
     };
 
-    /**
-     * A feed contains only published Posts with a publication timestamp.
-     *
-     * Checking contentType is important because content_items is now
-     * shared by Posts and Articles.
-     */
     const conditions: SQL<unknown>[] = [
       eq(contentItems.contentType, "post"),
       eq(contentItems.status, "published"),
@@ -311,11 +443,6 @@ class PostQueryService {
     ];
 
     if (decodedCursor) {
-      /*
-       * For descending order, the next page contains records whose
-       * (publishDate, id) tuple is smaller than the previous page's
-       * last tuple.
-       */
       conditions.push(
         sql`(
           ${contentItems.publishDate},
@@ -331,6 +458,11 @@ class PostQueryService {
       conditions.push(eq(contentItems.authorId, authorIdFilter));
     }
 
+    if (normalizedTag) {
+      // Uses PostgreSQL GIN index posts_tags_gin_idx (USING gin (tags)).
+      conditions.push(sql`${posts.tags} @> ARRAY[${normalizedTag}]::text[]`);
+    }
+
     const result = await db
       .select(selectFields)
       .from(contentItems)
@@ -341,50 +473,20 @@ class PostQueryService {
       .limit(limit + 1);
 
     const hasMore = result.length > limit;
-
-    // The extra record is not returned. It is used only for hasMore.
     const pageResults = result.slice(0, limit);
 
     const postIds = pageResults.map((post) => post.id);
+    const authorIds = pageResults.map((post) => post.authorId);
 
-    /**
-     * Load every attachment for this page in one query.
-     * The returned map keeps the attachment records grouped by Post ID.
-     */
-    const mediaByPostId = await this.getMediaByPostIds(postIds);
+    // Batch-load attachments and requester interaction state in parallel.
+    const [mediaByPostId, reactionsByPostId, savedPostIds, followedAuthorIds] =
+      await Promise.all([
+        this.getMediaByPostIds(postIds),
+        this.getReactionsByPostIds(postIds, requesterId),
+        this.getSavedPostIds(postIds, requesterId),
+        this.getFollowedAuthorIds(authorIds, requesterId),
+      ]);
 
-    /**
-     * Determine which authors the requester follows.
-     *
-     * We query only the authors present in the current page instead
-     * of loading the requester's entire following list.
-     */
-    let followedAuthorIds = new Set<string>();
-
-    if (requesterId && pageResults.length > 0) {
-      const authorIds = [...new Set(pageResults.map((post) => post.authorId))];
-
-      const userFollows = await db
-        .select({
-          followingId: follows.followingId,
-        })
-        .from(follows)
-        .where(
-          and(
-            eq(follows.followerId, requesterId),
-            inArray(follows.followingId, authorIds),
-          ),
-        );
-
-      followedAuthorIds = new Set(
-        userFollows.map((follow) => follow.followingId),
-      );
-    }
-
-    /**
-     * Generate the next cursor from the last Post actually returned.
-     * The extra row is never used as the cursor boundary.
-     */
     let nextCursor: string | null = null;
 
     if (hasMore && pageResults.length > 0) {
@@ -396,12 +498,6 @@ class PostQueryService {
       });
     }
 
-    /**
-     * Build the public response.
-     *
-     * Internal pagination data and author join aliases are removed.
-     * Each Post receives its ordered media list and author information.
-     */
     const formattedPosts = pageResults.map((row) => {
       const {
         authorUsername,
@@ -411,13 +507,16 @@ class PostQueryService {
         ...post
       } = row;
 
-      // This value has already been used to generate the cursor.
       void cursorPublishDate;
+
+      const myReaction = reactionsByPostId.get(post.id) ?? null;
 
       return {
         ...post,
         media: mediaByPostId.get(post.id) ?? [],
-        isLikedByMe: row.isLikedByMe,
+        myReaction,
+        isLikedByMe: myReaction === "like",
+        isSavedByMe: savedPostIds.has(post.id),
 
         author: {
           id: post.authorId,
@@ -425,6 +524,143 @@ class PostQueryService {
           fullname: authorFullname,
           profileImageUrl: authorProfileImage,
           isFollowingByMe: followedAuthorIds.has(post.authorId),
+        },
+      };
+    });
+
+    return {
+      posts: formattedPosts,
+      nextCursor,
+    };
+  }
+
+  /**
+   * Fetch a paginated list of Posts authored by the authenticated user
+   * (GET /api/v1/posts/me), including drafts, scheduled Posts, and published Posts.
+   *
+   * Ordering and indexing:
+   * - Ordered by (updatedAt DESC, id DESC) so recently edited drafts appear first
+   *   and publish_date IS NULL rows paginate cleanly.
+   * - Backed by content_items_author_type_status_updated_idx.
+   */
+  public async getMyPosts(
+    authorId: string,
+    limit: number,
+    statusFilter?: PostStatusFilter,
+    cursor?: string,
+  ) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+      throw new AppError(
+        HTTP_STATUS.BAD_REQUEST,
+        "Post limit must be an integer between 1 and 50",
+      );
+    }
+
+    const decodedCursor = cursor ? decodeMyPostCursor(cursor) : undefined;
+
+    const conditions: SQL<unknown>[] = [
+      eq(contentItems.contentType, "post"),
+      eq(contentItems.authorId, authorId),
+    ];
+
+    if (statusFilter) {
+      conditions.push(eq(contentItems.status, statusFilter));
+    }
+
+    if (decodedCursor) {
+      conditions.push(
+        sql`(
+          ${contentItems.updatedAt},
+          ${contentItems.id}
+        ) < (
+          ${decodedCursor.updatedAt}::timestamptz,
+          ${decodedCursor.id}::uuid
+        )`,
+      );
+    }
+
+    const result = await db
+      .select({
+        id: posts.id,
+        contentDocument: posts.contentDocument,
+        tags: posts.tags,
+
+        authorId: contentItems.authorId,
+        status: contentItems.status,
+        scheduledAt: contentItems.scheduledAt,
+        publishDate: contentItems.publishDate,
+        viewCount: contentItems.viewCount,
+        reactionCount: contentItems.reactionCount,
+        commentCount: contentItems.commentCount,
+        shareCount: contentItems.shareCount,
+        version: contentItems.version,
+        createdAt: contentItems.createdAt,
+        updatedAt: contentItems.updatedAt,
+
+        cursorUpdatedAt: sql<string>`
+          to_char(
+            ${contentItems.updatedAt} AT TIME ZONE 'UTC',
+            'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'
+          )
+        `,
+
+        authorUsername: users.username,
+        authorProfileImage: users.profileImageUrl,
+        authorFullname: users.fullname,
+      })
+      .from(contentItems)
+      .innerJoin(posts, eq(posts.id, contentItems.id))
+      .innerJoin(users, eq(users.id, contentItems.authorId))
+      .where(and(...conditions))
+      .orderBy(desc(contentItems.updatedAt), desc(contentItems.id))
+      .limit(limit + 1);
+
+    const hasMore = result.length > limit;
+    const pageResults = result.slice(0, limit);
+    const postIds = pageResults.map((post) => post.id);
+
+    const [mediaByPostId, reactionsByPostId, savedPostIds] = await Promise.all([
+      this.getMediaByPostIds(postIds),
+      this.getReactionsByPostIds(postIds, authorId),
+      this.getSavedPostIds(postIds, authorId),
+    ]);
+
+    let nextCursor: string | null = null;
+
+    if (hasMore && pageResults.length > 0) {
+      const lastPost = pageResults[pageResults.length - 1];
+
+      nextCursor = encodeMyPostCursor({
+        updatedAt: lastPost.cursorUpdatedAt,
+        id: lastPost.id,
+      });
+    }
+
+    const formattedPosts = pageResults.map((row) => {
+      const {
+        authorUsername,
+        authorProfileImage,
+        authorFullname,
+        cursorUpdatedAt,
+        ...post
+      } = row;
+
+      void cursorUpdatedAt;
+
+      const myReaction = reactionsByPostId.get(post.id) ?? null;
+
+      return {
+        ...post,
+        media: mediaByPostId.get(post.id) ?? [],
+        myReaction,
+        isLikedByMe: myReaction === "like",
+        isSavedByMe: savedPostIds.has(post.id),
+        author: {
+          id: post.authorId,
+          username: authorUsername,
+          fullname: authorFullname,
+          profileImageUrl: authorProfileImage,
+          isFollowingByMe: false,
         },
       };
     });

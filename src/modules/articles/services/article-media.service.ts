@@ -6,8 +6,9 @@ import { HTTP_STATUS } from "@shared/constants/http-codes";
 /**
  * Application representation of an Article's cover image.
  *
- * A cover image is optional, but when present it must contain
- * a valid URL and its Cloudinary public ID.
+ * A cover image is optional. Uploaded Cloudinary covers always carry both a
+ * valid HTTPS URL and a `publicId`; external seeded fixtures may have a URL
+ * with an empty `publicId` (`""` in memory, `null` in PostgreSQL).
  */
 export interface ArticleMediaState {
   coverImage: ArticleCoverImage | null;
@@ -17,7 +18,7 @@ export interface ArticleMediaState {
  * Database representation of an Article's cover image.
  *
  * These fields map to the corresponding nullable columns
- * in the articles table.
+ * in the `articles` table.
  */
 export interface ArticleMediaDbState {
   coverImageUrl: string | null;
@@ -37,18 +38,28 @@ export interface ArticleMediaDiff {
   /** Whether the database representation needs to change. */
   changed: boolean;
 
-  /** Whether the underlying Cloudinary asset has changed. */
+  /** Whether the underlying image asset has changed. */
   assetChanged: boolean;
+}
+
+interface CoverImageValidationOptions {
+  /**
+   * Permit an empty `publicId` for externally hosted cover images (such as
+   * seeded fixtures stored with `cover_image_public_id = NULL`).
+   * New Cloudinary uploads must always keep this `false`.
+   */
+  allowEmptyPublicId?: boolean;
 }
 
 class ArticleMediaService {
   /**
    * Reconstruct the application representation from database fields.
    *
-   * A completely empty set of fields means the Article has no cover.
-   *
-   * A partially populated cover-image record is considered inconsistent
-   * and is treated as a server-side data integrity error.
+   * - All fields empty => Article has no cover image.
+   * - `url` present with `publicId = null` => externally hosted/seeded cover
+   *   image; represented with `publicId: ""` in memory so updates do not crash
+   *   and Cloudinary cleanup is safely skipped if removed or replaced.
+   * - `publicId` present without `url` => inconsistent server-side state (`500`).
    */
   public fromDatabase(
     coverImageUrl: string | null | undefined,
@@ -56,8 +67,8 @@ class ArticleMediaService {
     coverImageAltText: string | null | undefined,
     coverImageCredit: string | null | undefined,
   ): ArticleMediaState {
-    const url = coverImageUrl ?? null;
-    const publicId = coverImagePublicId ?? null;
+    const url = coverImageUrl?.trim() || null;
+    const publicId = coverImagePublicId?.trim() || null;
 
     if (!url && !publicId) {
       // Metadata should not remain populated when there is no image.
@@ -73,22 +84,24 @@ class ArticleMediaService {
       };
     }
 
-    // Both identifiers are required for an uploaded cover image.
-    if (!url || !publicId) {
+    // A Cloudinary publicId without a delivery URL is an invalid DB state.
+    if (!url) {
       throw new AppError(
         HTTP_STATUS.INTERNAL_SERVER_ERROR,
-        "Article cover image is inconsistent: URL and publicId are required",
+        "Article cover image is inconsistent: URL is required when publicId is present",
       );
     }
 
     const coverImage: ArticleCoverImage = {
       url,
-      publicId,
-      altText: coverImageAltText,
-      credit: coverImageCredit,
+      publicId: publicId ?? "",
+      altText: coverImageAltText ?? null,
+      credit: coverImageCredit ?? null,
     };
 
-    this.assertValidCoverImage(coverImage);
+    this.assertValidCoverImage(coverImage, {
+      allowEmptyPublicId: publicId === null,
+    });
 
     return {
       coverImage,
@@ -98,9 +111,9 @@ class ArticleMediaService {
   /**
    * Convert the application representation into database fields.
    *
-   * Passing null removes the cover-image information from the
-   * Article record. The command service is responsible for queuing
-   * the old Cloudinary asset for deletion after the transaction commits.
+   * Passing `null` removes the cover-image information from the Article record.
+   * An empty `publicId` (external/seeded cover) is persisted back as `null`.
+   * The command service queues removed Cloudinary assets after transaction commit.
    */
   public toDatabase(state: ArticleMediaState): ArticleMediaDbState {
     if (!state.coverImage) {
@@ -112,21 +125,25 @@ class ArticleMediaService {
       };
     }
 
-    this.assertValidCoverImage(state.coverImage);
+    const normalizedPublicId = state.coverImage.publicId.trim() || null;
+
+    this.assertValidCoverImage(state.coverImage, {
+      allowEmptyPublicId: normalizedPublicId === null,
+    });
 
     return {
       coverImageUrl: state.coverImage.url,
-      coverImagePublicId: state.coverImage.publicId,
+      coverImagePublicId: normalizedPublicId,
       coverImageAltText: state.coverImage.altText ?? null,
       coverImageCredit: state.coverImage.credit ?? null,
     };
   }
 
   /**
-   * Create a cover-image object from a successful upload result.
+   * Create a cover-image object from a successful Cloudinary upload result.
    *
-   * The controller should obtain URL and publicId from the
-   * authenticated Cloudinary upload middleware.
+   * Enforces strict non-empty `publicId` validation because every newly
+   * uploaded cover comes from the authenticated Cloudinary middleware.
    */
   public createCoverImage(
     url: string,
@@ -141,7 +158,7 @@ class ArticleMediaService {
       credit,
     };
 
-    this.assertValidCoverImage(coverImage);
+    this.assertValidCoverImage(coverImage, { allowEmptyPublicId: false });
 
     return coverImage;
   }
@@ -149,8 +166,8 @@ class ArticleMediaService {
   /**
    * Compare the previous and next cover-image states.
    *
-   * Metadata changes can require a database update without requiring
-   * Cloudinary deletion. The assetChanged flag distinguishes these cases.
+   * Metadata changes require a database update without requiring Cloudinary
+   * deletion. The `assetChanged` flag distinguishes these cases.
    */
   public diff(
     previous: ArticleCoverImage | null,
@@ -159,7 +176,7 @@ class ArticleMediaService {
     const changed = !this.areSameCoverImage(previous, next);
 
     const assetChanged =
-      previous?.publicId !== next?.publicId &&
+      (previous?.publicId !== next?.publicId || previous?.url !== next?.url) &&
       (previous !== null || next !== null);
 
     return {
@@ -173,8 +190,8 @@ class ArticleMediaService {
   /**
    * Determine whether two cover-image representations are equivalent.
    *
-   * This compares metadata as well as the asset identifier so that
-   * changing alt text or attribution is not silently ignored.
+   * Compares metadata as well as the asset identifier so changing alt text
+   * or attribution is not silently ignored.
    */
   public areSameCoverImage(
     first: ArticleCoverImage | null,
@@ -200,22 +217,29 @@ class ArticleMediaService {
    * Return the Cloudinary public ID that should be removed after
    * the database successfully references the new cover-image state.
    *
-   * Replacing an image with another image removes the old asset.
-   * Removing the cover image also removes the old asset.
-   * Updating only alt text or attribution does not delete the asset.
+   * - Replacing or removing a Cloudinary cover returns `[oldCoverImage.publicId]`.
+   * - Replacing or removing a seeded external cover (`publicId === ""`) returns `[]`.
+   * - Updating only alt text or attribution returns `[]`.
    */
   public getRemovedPublicIds(diff: ArticleMediaDiff): string[] {
-    if (!diff.assetChanged || !diff.oldCoverImage?.publicId) {
+    const oldPublicId = diff.oldCoverImage?.publicId?.trim();
+
+    if (!diff.assetChanged || !oldPublicId) {
       return [];
     }
 
-    return [diff.oldCoverImage.publicId];
+    return [oldPublicId];
   }
 
   /**
-   * Validate an uploaded cover-image object.
+   * Validate a cover-image object's URL protocol and Cloudinary public ID shape.
    */
-  private assertValidCoverImage(coverImage: ArticleCoverImage): void {
+  private assertValidCoverImage(
+    coverImage: ArticleCoverImage,
+    options: CoverImageValidationOptions = {},
+  ): void {
+    const { allowEmptyPublicId = false } = options;
+
     if (!coverImage.url?.trim()) {
       throw new AppError(
         HTTP_STATUS.BAD_REQUEST,
@@ -223,7 +247,9 @@ class ArticleMediaService {
       );
     }
 
-    if (!coverImage.publicId?.trim()) {
+    const normalizedPublicId = coverImage.publicId?.trim() ?? "";
+
+    if (!allowEmptyPublicId && !normalizedPublicId) {
       throw new AppError(
         HTTP_STATUS.BAD_REQUEST,
         "Article cover image publicId is required",
@@ -249,8 +275,9 @@ class ArticleMediaService {
     }
 
     if (
-      coverImage.publicId.startsWith("http://") ||
-      coverImage.publicId.startsWith("https://")
+      normalizedPublicId &&
+      (normalizedPublicId.startsWith("http://") ||
+        normalizedPublicId.startsWith("https://"))
     ) {
       throw new AppError(
         HTTP_STATUS.BAD_REQUEST,

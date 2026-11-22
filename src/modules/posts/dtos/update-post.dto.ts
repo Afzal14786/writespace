@@ -2,20 +2,34 @@ import { z } from "zod";
 
 import { ContentDocumentSchema } from "./create-post.dto";
 
+/**
+ * Validate a partial Post update.
+ *
+ * Omitted fields remain unchanged. `ContentDocumentSchema` restricts Posts
+ * to the `PostContentBlock` subset and enforces the 6,000-character limit.
+ */
 export const updatePostSchema = z.object({
   body: z
     .object({
       /**
        * Omitted means the existing content document remains unchanged.
-       * The shared schema enforces the document structure and character limit.
+       * The shared schema enforces block allowlists, link protocols, and
+       * the 6,000 visible-character limit.
        */
       contentDocument: ContentDocumentSchema.optional(),
 
       /**
        * Omitted means existing tags remain unchanged.
+       * Supplying an empty array clears all existing tags.
        */
       tags: z
-        .array(z.string().trim().min(1, "Tag cannot be empty"))
+        .array(
+          z
+            .string()
+            .trim()
+            .min(1, "Tag cannot be empty")
+            .max(50, "Tag cannot exceed 50 characters"),
+        )
         .max(5, "Maximum 5 tags allowed")
         .optional(),
 
@@ -35,8 +49,8 @@ export const updatePostSchema = z.object({
       /**
        * Database IDs of existing media attachments to remove.
        *
-       * These are post_media.id values, not Cloudinary publicIds.
-       * Newly uploaded images arrive through the multipart "media" field.
+       * These are `post_media.id` values, not Cloudinary `publicId`s.
+       * Newly uploaded images arrive through the multipart `"media"` field.
        */
       removeMediaIds: z
         .array(z.string().uuid("Each media attachment ID must be a valid UUID"))

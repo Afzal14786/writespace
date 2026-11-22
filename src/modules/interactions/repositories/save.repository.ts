@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { db, type DatabaseTransaction } from "../../../db";
 
@@ -6,30 +6,31 @@ import {
   articles,
   contentItems,
   contentSaves,
+  postMedia,
   posts,
-} from "../../../db/schema";
+  users,
+} from "@db/schema";
 
+import type { PostMedia } from "@db/schema";
 import type { SavedPostCursor } from "../contracts/save.types";
 
 /**
  * Generic cursor for saved content.
  *
- * Unlike SavedPostCursor, this uses contentItemId because
- * saved content can represent either a Post or an Article.
+ * Uses contentItemId because saved content can represent either a Post
+ * or an Article.
  */
 export interface SavedContentCursor {
   createdAt: string;
   contentItemId: string;
 }
 
-export class SaveRepository {
-  // Content item validation
+/** Lookup map used when batch-hydrating saved Post media attachments. */
+type PostMediaLookup = Map<string, PostMedia[]>;
 
+export class SaveRepository {
   /**
    * Check whether a content item exists and has a valid content subtype.
-   *
-   * Both Posts and Articles are stored in content_items.
-   * The subtype determines which content-specific table owns the record.
    */
   public async findContentItem(contentItemId: string) {
     const [contentItem] = await db
@@ -51,7 +52,6 @@ export class SaveRepository {
       return null;
     }
 
-    // Verify that the matching subtype record exists.
     if (contentItem.contentType === "post") {
       const [post] = await db
         .select({ id: posts.id })
@@ -73,8 +73,6 @@ export class SaveRepository {
 
   /**
    * Legacy Post-specific existence check.
-   *
-   * New application code should use findContentItem().
    */
   public async findPost(postId: string) {
     const [result] = await db
@@ -91,13 +89,8 @@ export class SaveRepository {
     return result ?? null;
   }
 
-  // Content item save relationships
-
   /**
-   * Find an existing save relationship.
-   *
-   * The database identifies the relationship using:
-   * (contentItemId, userId).
+   * Find an existing save relationship by (contentItemId, userId).
    */
   public async findContentItemSave(userId: string, contentItemId: string) {
     const [save] = await db
@@ -166,9 +159,6 @@ export class SaveRepository {
 
   /**
    * Create a save relationship for a Post or Article.
-   *
-   * When a caller supplies a transaction, the save participates in that
-   * transaction. Otherwise, the repository owns a transaction.
    */
   public async createContentItemSave(
     userId: string,
@@ -212,8 +202,6 @@ export class SaveRepository {
 
   /**
    * Remove a save relationship.
-   *
-   * Returns null if the user has not saved this content item.
    */
   public async deleteContentItemSave(
     userId: string,
@@ -233,21 +221,12 @@ export class SaveRepository {
     );
   }
 
-  // Saved content pagination
-
   /**
-   * Retrieve saved Posts and Articles using stable cursor pagination.
+   * Retrieve hydrated saved Posts and Articles using stable cursor pagination.
    *
-   * Ordering:
-   * 1. createdAt descending
-   * 2. contentItemId descending
-   *
-   * The ID is a deterministic tie-breaker when multiple saves
-   * share the same timestamp.
-   *
-   * PostgreSQL microseconds are preserved in cursorCreatedAt
-   * to prevent pagination inconsistencies caused by JavaScript
-   * Date precision loss.
+   * Joins content_items, users, posts, and articles, then batch-loads
+   * post_media in a single query for any saved Posts on the page so the
+   * Bookmarks page renders directly with zero N+1 requests.
    */
   public async getSavedContent(
     userId: string,
@@ -257,6 +236,7 @@ export class SaveRepository {
     const conditions = [
       eq(contentSaves.userId, userId),
       inArray(contentItems.contentType, ["post", "article"]),
+      eq(contentItems.status, "published"),
     ];
 
     if (cursor) {
@@ -271,7 +251,7 @@ export class SaveRepository {
       );
     }
 
-    return db
+    const rows = await db
       .select({
         contentItemId: contentSaves.contentItemId,
         contentType: contentItems.contentType,
@@ -284,12 +264,124 @@ export class SaveRepository {
             'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'
           )
         `,
+
+        publishDate: contentItems.publishDate,
+        reactionCount: contentItems.reactionCount,
+        commentCount: contentItems.commentCount,
+        shareCount: contentItems.shareCount,
+
+        authorId: users.id,
+        authorUsername: users.username,
+        authorFullname: users.fullname,
+        authorProfileImageUrl: users.profileImageUrl,
+
+        postContentDocument: posts.contentDocument,
+        postTags: posts.tags,
+
+        articleTitle: articles.title,
+        articleSlug: articles.slug,
+        articleSubtitle: articles.subtitle,
+        articleExcerpt: articles.excerpt,
+        articleContentDocument: articles.contentDocument,
+        articleTags: articles.tags,
+        articleReadTime: articles.readTime,
+        articleCoverImageUrl: articles.coverImageUrl,
+        articleCoverImageAltText: articles.coverImageAltText,
+        articleCoverImageCredit: articles.coverImageCredit,
       })
       .from(contentSaves)
       .innerJoin(contentItems, eq(contentItems.id, contentSaves.contentItemId))
+      .innerJoin(users, eq(users.id, contentItems.authorId))
+      .leftJoin(posts, eq(posts.id, contentItems.id))
+      .leftJoin(articles, eq(articles.id, contentItems.id))
       .where(and(...conditions))
       .orderBy(desc(contentSaves.createdAt), desc(contentSaves.contentItemId))
       .limit(limit);
+
+    // Batch-load ordered post_media attachments for any saved Posts on this page.
+    const savedPostIds = rows
+      .filter((row) => row.contentType === "post")
+      .map((row) => row.contentItemId);
+
+    const mediaByPostId: PostMediaLookup = new Map();
+
+    if (savedPostIds.length > 0) {
+      const mediaRecords = await db
+        .select()
+        .from(postMedia)
+        .where(inArray(postMedia.postId, savedPostIds))
+        .orderBy(asc(postMedia.postId), asc(postMedia.position));
+
+      for (const media of mediaRecords) {
+        const existing = mediaByPostId.get(media.postId) ?? [];
+        existing.push(media);
+        mediaByPostId.set(media.postId, existing);
+      }
+    }
+
+    return rows.map((row) => {
+      const author = {
+        id: row.authorId,
+        username: row.authorUsername,
+        fullname: row.authorFullname,
+        profileImageUrl: row.authorProfileImageUrl,
+      };
+
+      const base = {
+        contentItemId: row.contentItemId,
+        contentType: row.contentType,
+        userId: row.userId,
+        createdAt: row.createdAt,
+        cursorCreatedAt: row.cursorCreatedAt,
+        publishDate: row.publishDate,
+        reactionCount: row.reactionCount,
+        commentCount: row.commentCount,
+        shareCount: row.shareCount,
+        isSavedByMe: true,
+        author,
+      };
+
+      if (row.contentType === "article") {
+        return {
+          ...base,
+          article: {
+            id: row.contentItemId,
+            title: row.articleTitle ?? "",
+            slug: row.articleSlug ?? "",
+            subtitle: row.articleSubtitle,
+            excerpt: row.articleExcerpt,
+            contentDocument: row.articleContentDocument ?? {
+              version: 1,
+              blocks: [],
+            },
+            tags: row.articleTags ?? [],
+            readTime: row.articleReadTime ?? 1,
+            coverImage: row.articleCoverImageUrl
+              ? {
+                  url: row.articleCoverImageUrl,
+                  altText: row.articleCoverImageAltText,
+                  credit: row.articleCoverImageCredit,
+                }
+              : null,
+          },
+          post: null,
+        };
+      }
+
+      return {
+        ...base,
+        post: {
+          id: row.contentItemId,
+          contentDocument: row.postContentDocument ?? {
+            version: 1,
+            blocks: [],
+          },
+          tags: row.postTags ?? [],
+          media: mediaByPostId.get(row.contentItemId) ?? [],
+        },
+        article: null,
+      };
+    });
   }
 
   // Backward-compatible Post methods
@@ -363,9 +455,6 @@ export class SaveRepository {
 
   /**
    * @deprecated Use getSavedContent().
-   *
-   * This method deliberately returns Posts only, preserving
-   * the old saved-Posts API behavior.
    */
   public async getSavedPosts(
     userId: string,

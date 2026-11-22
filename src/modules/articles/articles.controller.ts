@@ -10,6 +10,11 @@ import type {
   UpdateArticleData,
 } from "./services/article-command.service";
 
+import {
+  ARTICLE_STATUS_FILTERS,
+  type ArticleStatusFilter,
+} from "./services/article-query.service";
+
 import type { ArticleCoverImage } from "./interfaces/article.interface";
 
 import { articleMediaService } from "./services/article-media.service";
@@ -22,10 +27,10 @@ import type { PublicUser } from "@modules/users/interface/user.interface";
 import type { CloudinaryFilesMap } from "@shared/types/cloudinary-file";
 
 /**
- * Authenticated Express request.
+ * Authenticated or optionally-authenticated Express request.
  *
- * Authentication middleware populates `user` for protected routes.
- * Public Article routes can still execute without an authenticated user.
+ * authenticate guarantees user is populated; optionalAuthenticate populates
+ * user when a valid Bearer token is sent and leaves it undefined for guests.
  */
 interface AuthRequest<
   ReqBody = unknown,
@@ -36,10 +41,7 @@ interface AuthRequest<
 }
 
 /**
- * Normalize an incoming request body.
- *
- * This prevents unexpected values such as arrays or null from being
- * passed directly into DTO validation.
+ * Normalize an incoming request body into a plain object.
  */
 function getRequestBody(body: unknown): Record<string, unknown> {
   if (body === undefined || body === null) {
@@ -59,12 +61,7 @@ function getRequestBody(body: unknown): Record<string, unknown> {
 }
 
 /**
- * Parse complex multipart/form-data fields.
- *
- * JSON requests already contain JavaScript objects and arrays.
- * Multipart requests commonly submit these values as JSON strings.
- *
- * Empty optional fields are treated as omitted.
+ * Parse complex multipart/form-data fields submitted as JSON strings.
  */
 function parseJsonFields(
   body: Record<string, unknown>,
@@ -115,16 +112,68 @@ function getValidationMessage(
     .join("; ");
 }
 
+/**
+ * Parse and validate an optional ?status= query parameter for /articles/me.
+ */
+function parseArticleStatusFilter(
+  value: string | undefined,
+): ArticleStatusFilter | undefined {
+  if (value === undefined || value.trim() === "") {
+    return undefined;
+  }
+
+  const normalized = value.trim().toLowerCase();
+
+  if (!ARTICLE_STATUS_FILTERS.includes(normalized as ArticleStatusFilter)) {
+    throw new AppError(
+      HTTP_STATUS.BAD_REQUEST,
+      `Invalid status filter. Must be one of: ${ARTICLE_STATUS_FILTERS.join(", ")}`,
+    );
+  }
+
+  return normalized as ArticleStatusFilter;
+}
+
 class ArticlesController {
   /**
-   * Create a new Article.
-   *
-   * Supports:
-   * - application/json
-   * - multipart/form-data
-   *
-   * Multipart requests can contain one optional `coverImage` upload.
-   * The actual Cloudinary URL and public ID come from the upload middleware.
+   * Upload an inline Article image for the block editor.
+   */
+  public uploadArticleMedia = async (
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    try {
+      const authorId = req.user!.id;
+      const files = req.files as CloudinaryFilesMap | undefined;
+      const imageFile = files?.["image"]?.[0];
+
+      if (!imageFile?.location || !imageFile?.public_id) {
+        throw new AppError(
+          HTTP_STATUS.BAD_REQUEST,
+          "An image file in the 'image' field is required",
+        );
+      }
+
+      const uploadedMedia = await articleService.uploadInlineImage(
+        authorId,
+        imageFile.location,
+        imageFile.public_id,
+      );
+
+      new ApiResponse(
+        res,
+        HTTP_STATUS.CREATED,
+        "Article inline image uploaded successfully",
+        uploadedMedia,
+      ).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * Create a new Article (application/json or multipart/form-data).
    */
   public createArticle = async (
     req: AuthRequest,
@@ -136,12 +185,6 @@ class ArticlesController {
 
       const files = req.files as CloudinaryFilesMap | undefined;
 
-      /*
-       * Parse the structured fields before validating.
-       *
-       * contentDocument and tags can arrive as JSON strings
-       * when multipart/form-data is used.
-       */
       const requestBody = parseJsonFields(getRequestBody(req.body), [
         "contentDocument",
         "tags",
@@ -158,11 +201,6 @@ class ArticlesController {
         );
       }
 
-      /*
-       * Convert the uploaded cover image into the Article media model.
-       *
-       * The image is optional. An Article can be created without a cover.
-       */
       const coverImageFile = files?.["coverImage"]?.[0];
 
       let coverImage: ArticleCoverImage | undefined;
@@ -198,10 +236,101 @@ class ArticlesController {
   };
 
   /**
-   * Retrieve a public Article using its slug.
+   * Retrieve the top tags across published Articles and Posts
+   * (GET /api/v1/articles/tags/popular).
    *
-   * An owner can also retrieve their own unpublished Article when
-   * authenticated. The query service enforces visibility rules.
+   * Intentionally public and cacheable to power the Writespace Desk tag bar.
+   */
+  public getPopularTags = async (
+    req: AuthRequest<unknown, { limit?: string }>,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    try {
+      const limitQuery = req.query.limit;
+      const limit = limitQuery === undefined ? 15 : Number(limitQuery);
+
+      if (!Number.isInteger(limit) || limit < 1 || limit > 30) {
+        throw new AppError(
+          HTTP_STATUS.BAD_REQUEST,
+          "Tag limit must be an integer between 1 and 30",
+        );
+      }
+
+      const tags = await articleService.getPopularTags(limit);
+
+      res.setHeader(
+        "Cache-Control",
+        "public, max-age=60, s-maxage=300, stale-while-revalidate=600",
+      );
+
+      new ApiResponse(
+        res,
+        HTTP_STATUS.OK,
+        "Popular tags fetched successfully",
+        { tags },
+      ).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * Retrieve a paginated list of the authenticated author's own Articles
+   * (GET /api/v1/articles/me), supporting ?status=draft|scheduled|published,
+   * ?limit=1..50, and ?cursor=.
+   */
+  public getMyArticles = async (
+    req: AuthRequest<
+      unknown,
+      {
+        cursor?: string;
+        limit?: string;
+        status?: string;
+      }
+    >,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    try {
+      const authorId = req.user!.id;
+      const cursor = req.query.cursor;
+      const limitQuery = req.query.limit;
+      const statusFilter = parseArticleStatusFilter(req.query.status);
+
+      const limit = limitQuery === undefined ? 20 : Number(limitQuery);
+
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+        throw new AppError(
+          HTTP_STATUS.BAD_REQUEST,
+          "Limit must be an integer between 1 and 50",
+        );
+      }
+
+      const { articles, nextCursor } = await articleService.getMyArticles(
+        authorId,
+        limit,
+        statusFilter,
+        cursor,
+      );
+
+      new ApiResponse(res, HTTP_STATUS.OK, "My articles fetched successfully", {
+        articles,
+        pagination: {
+          limit,
+          nextCursor,
+        },
+      }).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
+   * Retrieve an Article using its public slug.
+   *
+   * Published Articles are publicly readable; unpublished Articles require
+   * owner authentication (optionalAuthenticate).
    */
   public getArticleBySlug = async (
     req: AuthRequest,
@@ -227,9 +356,6 @@ class ArticlesController {
 
   /**
    * Retrieve an Article using its database UUID.
-   *
-   * Primarily useful for internal operations and authenticated
-   * Article management.
    */
   public getArticleById = async (
     req: AuthRequest,
@@ -259,10 +385,11 @@ class ArticlesController {
   /**
    * Retrieve a paginated feed of published Articles.
    *
-   * Optional query parameters:
-   * - limit
-   * - cursor
-   * - authorId
+   * Publicly accessible via optionalAuthenticate. Optional query parameters:
+   * - limit: integer 1..50 (default 20)
+   * - cursor: opaque pagination cursor
+   * - authorId: restrict results to one author UUID
+   * - tag: filter published Articles containing the specified tag
    */
   public getArticles = async (
     req: AuthRequest<
@@ -271,6 +398,7 @@ class ArticlesController {
         cursor?: string;
         limit?: string;
         authorId?: string;
+        tag?: string;
       }
     >,
     res: Response,
@@ -280,6 +408,7 @@ class ArticlesController {
       const cursor = req.query.cursor;
       const limitQuery = req.query.limit;
       const authorIdFilter = req.query.authorId;
+      const tagFilter = req.query.tag;
 
       const limit = limitQuery === undefined ? 20 : Number(limitQuery);
 
@@ -297,6 +426,7 @@ class ArticlesController {
         cursor,
         requesterId,
         authorIdFilter,
+        tagFilter,
       );
 
       new ApiResponse(res, HTTP_STATUS.OK, "Articles fetched successfully", {
@@ -313,18 +443,6 @@ class ArticlesController {
 
   /**
    * Update an existing Article.
-   *
-   * Supported operations:
-   * - Update title, subtitle and content.
-   * - Update slug explicitly.
-   * - Update tags and excerpt.
-   * - Change Article lifecycle state.
-   * - Schedule publication.
-   * - Upload or replace the cover image.
-   * - Remove the existing cover image.
-   *
-   * Existing cover images remain unchanged unless a new image is
-   * uploaded or removeCoverImage is explicitly set to true.
    */
   public updateArticle = async (
     req: AuthRequest,
@@ -337,9 +455,6 @@ class ArticlesController {
 
       const files = req.files as CloudinaryFilesMap | undefined;
 
-      /*
-       * Parse complex multipart fields before validation.
-       */
       const requestBody = parseJsonFields(getRequestBody(req.body), [
         "contentDocument",
         "tags",
@@ -357,12 +472,6 @@ class ArticlesController {
         );
       }
 
-      /*
-       * Convert the new cover-image upload if one was provided.
-       *
-       * The command service verifies that the asset belongs
-       * to the authenticated user's Cloudinary folder.
-       */
       const coverImageFile = files?.["coverImage"]?.[0];
 
       let coverImage: ArticleCoverImage | undefined;
@@ -404,11 +513,7 @@ class ArticlesController {
   };
 
   /**
-   * Permanently delete an Article.
-   *
-   * The authenticated author must own the Article.
-   * The command service handles dependent database records
-   * and Cloudinary cover-image cleanup.
+   * Permanently delete an Article (owner only).
    */
   public deleteArticle = async (
     req: AuthRequest,
@@ -433,12 +538,7 @@ class ArticlesController {
   };
 
   /**
-   * Retrieve public Article preview metadata.
-   *
-   * This endpoint is intended for social crawlers.
-   *
-   * It deliberately does not require authentication.
-   * Only published Articles are returned by the preview service.
+   * Retrieve public Article preview metadata for social crawlers.
    */
   public getArticlePreview = async (
     req: AuthRequest,
@@ -450,12 +550,6 @@ class ArticlesController {
 
       const preview = await articleService.getPublicArticlePreview(slug);
 
-      /*
-       * Short browser caching and longer shared-cache caching.
-       *
-       * Metadata can change after publication, so this should
-       * not be cached indefinitely.
-       */
       res.setHeader(
         "Cache-Control",
         "public, max-age=60, s-maxage=300, stale-while-revalidate=600",
@@ -474,8 +568,6 @@ class ArticlesController {
 
   /**
    * Like or unlike a published Article.
-   *
-   * Reaction persistence is delegated to the shared interactions module.
    */
   public likeArticle = async (
     req: AuthRequest,
@@ -500,10 +592,7 @@ class ArticlesController {
   };
 
   /**
-   * Generate a platform-specific sharing destination.
-   *
-   * The external platform retrieves the preview from the public
-   * Article URL's Open Graph metadata.
+   * Generate a platform-specific sharing destination and record the share.
    */
   public shareArticle = async (
     req: AuthRequest<{ platform?: string }>,

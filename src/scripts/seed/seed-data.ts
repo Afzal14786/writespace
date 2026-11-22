@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import type { ContentDocument } from "../../db/schema/content-document";
+import { calculateArticleReadTime } from "../../modules/articles/domain/article-content";
 
 const UUID_NAMESPACE = Buffer.from("9c7a6e2f6e8b4c0b8f6e2a4d9c1b7a30", "hex");
 
@@ -495,23 +496,6 @@ function buildArticleDocument(
   };
 }
 
-function countDocumentWords(document: ContentDocument): number {
-  const text = document.blocks
-    .map((block) => {
-      if (block.type === "code") {
-        return block.code;
-      }
-
-      return block.children
-        .filter((node) => node.type !== "mention")
-        .map((node) => node.text)
-        .join(" ");
-    })
-    .join(" ");
-
-  return text.trim().split(/\s+/).filter(Boolean).length;
-}
-
 export interface BuildContentOptions {
   itemCountPerUser?: number;
 }
@@ -601,10 +585,7 @@ export function buildContentFixtures(
         slug: `${topic.slug}-${author.username}-${itemIndex + 1}`,
         subtitle: topic.subtitle,
         excerpt: topic.summary.slice(0, 250),
-        readTime: Math.max(
-          1,
-          Math.ceil(countDocumentWords(contentDocument) / 200),
-        ),
+        readTime: calculateArticleReadTime(contentDocument),
         coverImageUrl: topic.imageUrl,
         coverImageAltText: topic.imageAlt,
         coverImageCredit: "Unsplash",

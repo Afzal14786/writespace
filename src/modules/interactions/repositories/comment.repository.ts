@@ -11,7 +11,7 @@ import {
   contentItems,
   posts,
   users,
-} from "../../../db/schema";
+} from "@db/schema";
 
 import type { CommentCursor } from "../interface/comment.interface";
 
@@ -215,6 +215,7 @@ export class CommentRepository {
     const conditions = [
       eq(comments.contentItemId, contentItemId),
       isNull(comments.parentCommentId),
+      eq(comments.moderationStatus, "visible"),
       eq(contentItems.status, "published"),
     ];
 
@@ -284,6 +285,7 @@ export class CommentRepository {
   ) {
     const conditions = [
       eq(comments.parentCommentId, parentCommentId),
+      eq(comments.moderationStatus, "visible"),
       eq(contentItems.status, "published"),
     ];
 
@@ -360,6 +362,7 @@ export class CommentRepository {
     const conditions = [eq(comments.id, commentId)];
 
     if (requirePublished) {
+      conditions.push(eq(comments.moderationStatus, "visible"));
       conditions.push(eq(contentItems.status, "published"));
     }
 

@@ -42,6 +42,43 @@ export class UserController {
   }
 
   /**
+   * GET /api/v1/users/suggested?limit=5
+   *
+   * Returns active authors for discovery widgets. Publicly readable via
+   * optionalAuthenticate; when authenticated, excludes the caller and users
+   * they already follow.
+   */
+  public static async getSuggestedUsers(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      const rawLimit =
+        typeof req.query.limit === "string" ? req.query.limit : undefined;
+      const limit = rawLimit === undefined ? 5 : Number(rawLimit);
+
+      if (!Number.isInteger(limit) || limit < 1 || limit > 20) {
+        throw new AppError(
+          HTTP_STATUS.BAD_REQUEST,
+          "Limit must be an integer between 1 and 20",
+        );
+      }
+
+      const users = await UserService.getSuggestedUsers(req.user?.id, limit);
+
+      new ApiResponse(
+        res,
+        HTTP_STATUS.OK,
+        "Suggested users retrieved successfully",
+        { users },
+      ).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * GET /api/v1/users/search?q=afzal
    */
   public static async searchUsers(
@@ -50,9 +87,9 @@ export class UserController {
     next: NextFunction,
   ): Promise<void> {
     try {
-      const query = req.query.q as string;
+      const query = typeof req.query.q === "string" ? req.query.q : "";
 
-      const results = await UserService.searchUsers(query || "");
+      const results = await UserService.searchUsers(query);
 
       new ApiResponse(
         res,
@@ -123,6 +160,9 @@ export class UserController {
 
   /**
    * GET /api/v1/users/profile/:username
+   *
+   * Publicly accessible via optionalAuthenticate. Returns isFollowingByMe: false
+   * for unauthenticated visitors and live follow state for authenticated callers.
    */
   public static async getProfile(
     req: Request,
@@ -130,23 +170,16 @@ export class UserController {
     next: NextFunction,
   ): Promise<void> {
     try {
-      if (!req.user?.id) {
-        throw new AppError(
-          HTTP_STATUS.UNAUTHORIZED,
-          "Authentication required to view profiles",
-        );
-      }
-
       const username = req.params.username as string;
 
-      if (!username) {
+      if (!username || !username.trim()) {
         throw new AppError(
           HTTP_STATUS.BAD_REQUEST,
           "Username parameter is required",
         );
       }
 
-      const profile = await UserService.getUserProfile(username, req.user.id);
+      const profile = await UserService.getUserProfile(username, req.user?.id);
 
       new ApiResponse(
         res,
@@ -268,7 +301,6 @@ export class UserController {
       const currentUserId = req.user.id;
       const targetUserId = req.params.id as string;
 
-      // Delegate to the shared follow service to avoid duplicate business logic.
       const result = await followService.toggleFollow({
         actorId: currentUserId,
         targetUserId,
@@ -287,7 +319,10 @@ export class UserController {
 
   /**
    * GET /api/v1/users/og/:username
-   * Dynamically generates and returns a PNG image for Open Graph sharing.
+   *
+   * Dynamically generates and returns a 1200x630 PNG Open Graph card.
+   * Publicly accessible via optionalAuthenticate so social crawlers and
+   * unauthenticated browsers can render profile preview cards.
    */
   public static async getProfileDynamicOgImage(
     req: Request,
@@ -296,23 +331,21 @@ export class UserController {
     try {
       const username = req.params.username as string;
 
-      if (!username) {
+      if (!username || !username.trim()) {
         throw new AppError(
           HTTP_STATUS.BAD_REQUEST,
           "Username parameter is required",
         );
       }
 
-      // Fetch the raw user data required for the image
       const userData = await UserService.getRawUserDataForOgImage(username);
 
-      // Format Avatar URL (Satori needs absolute URLs)
+      // Satori requires absolute URLs for embedded avatar images.
       let absoluteAvatarUrl = userData.profileImageUrl;
       if (absoluteAvatarUrl && absoluteAvatarUrl.startsWith("/")) {
         absoluteAvatarUrl = `${req.protocol}://${req.get("host")}${absoluteAvatarUrl}`;
       }
 
-      // Generate the raw PNG Buffer using our new utility
       const pngBuffer = await generateProfileOgImage({
         username: userData.username,
         fullname: userData.fullname,
@@ -320,12 +353,10 @@ export class UserController {
         avatar: absoluteAvatarUrl,
       });
 
-      // Send the image directly to the browser/bot (Bypassing standard JSON ApiResponse)
       res.setHeader("Content-Type", "image/png");
-      res.setHeader("Cache-Control", "public, max-age=86400"); // Cache for 24 hours
+      res.setHeader("Cache-Control", "public, max-age=86400");
       res.status(HTTP_STATUS.OK).send(pngBuffer);
     } catch (error) {
-      // If image generation fails, don't crash the server, just send a 404 or default image
       console.error("[OG-IMAGE-GEN-ERROR]", error);
       res.status(HTTP_STATUS.NOT_FOUND).send("Image generation failed");
     }

@@ -1,6 +1,9 @@
 import { Router, RequestHandler } from "express";
 import { postsController } from "./posts.controller";
-import { authenticate } from "@shared/middlewares/auth.middleware";
+import {
+  authenticate,
+  optionalAuthenticate,
+} from "@shared/middlewares/auth.middleware";
 import { upload } from "@shared/middlewares/upload.middleware";
 import { validate } from "@shared/middlewares/validate.middleware";
 import { parseFormDataJson } from "@shared/middlewares/parse-form-data.middleware";
@@ -13,9 +16,7 @@ const router = Router();
  * GET /posts/public/:id/preview
  *
  * Public endpoint for social preview crawlers.
- *
- * Authentication is intentionally omitted so platforms such as
- * LinkedIn, Facebook, WhatsApp, and Reddit can retrieve metadata.
+ * Authentication is intentionally omitted so external platforms can fetch metadata.
  */
 router.get(
   "/public/:id/preview",
@@ -23,34 +24,46 @@ router.get(
 );
 
 /**
+ * GET /posts/me
+ *
+ * Retrieve the authenticated author's own Posts (draft, scheduled, or published).
+ * Registered BEFORE `/:id` so `"me"` is never matched as a Post UUID.
+ */
+router.get(
+  "/me",
+  authenticate as RequestHandler,
+  postsController.getMyPosts as RequestHandler,
+);
+
+/**
  * GET /posts
  *
  * Retrieve a paginated feed of published Posts.
+ * Supports optional `?authorId=` and `?tag=` filters; publicly readable via
+ * `optionalAuthenticate`.
  */
 router.get(
   "/",
-  authenticate as RequestHandler,
+  optionalAuthenticate as RequestHandler,
   postsController.getPosts as RequestHandler,
 );
 
 /**
  * GET /posts/:id
  *
- * Retrieve a single Post.
+ * Retrieve a single Post by UUID.
+ * Published Posts are publicly readable; draft/scheduled Posts require owner auth.
  */
 router.get(
   "/:id",
-  authenticate as RequestHandler,
+  optionalAuthenticate as RequestHandler,
   postsController.getPost as RequestHandler,
 );
 
 /**
  * POST /posts/create
  *
- * Create a Post.
- *
- * Supports JSON and multipart/form-data.
- * Multipart requests can include up to five images in the `media` field.
+ * Create a Post. Supports JSON and multipart/form-data (up to 5 `media` images).
  */
 router.post(
   "/create",

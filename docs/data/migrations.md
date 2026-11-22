@@ -44,6 +44,7 @@ The `drizzle/` directory contains the committed SQL migrations and Drizzle Kit's
 | `drizzle/0000_initial_schema.sql` | Baseline SQL migration creating all 8 public enums, all 28 public tables, 34 foreign keys, and 53 B-tree/unique/partial indexes separated by `--> statement-breakpoint`.                                                                                | Must be committed.                      |
 | `drizzle/meta/_journal.json`      | Ordered manifest of generated migrations (`idx: 0`, `tag: "0000_initial_schema"`, `version: "7"`).                                                                                                                                                      | Must be committed.                      |
 | `drizzle/meta/0000_snapshot.json` | Complete JSON AST snapshot of the schema at migration 0000 (`id: "9de52d20-5f8a-4410-97a8-c3d87eb4c9e4"`). Drizzle Kit compares `src/db/schema/index.ts` against the latest snapshot in `drizzle/meta/` to compute the SQL diff for the next migration. | Must be committed. Never edit manually. |
+| `drizzle/0002_chilly_calypso.sql` | Adds `article_media` and `content_reports` tables, `comments.moderation_status` column + check constraint, GIN indexes on `posts.tags` and `articles.tags`, and `content_items_author_type_status_updated_idx`.                                         | **Must be committed.**                  |
 
 ## NPM migration commands (`package.json`)
 
@@ -85,7 +86,8 @@ Open the generated `drizzle/0001_<tag>.sql` file and inspect every DDL statement
 
 - Verify that column renames or type changes do not drop and recreate columns with data loss.
 - Check that new `NOT NULL` columns on populated tables either have a safe `DEFAULT` or backfill existing rows first.
-  {% endstep %}
+
+{% endstep %}
 
 {% step %}
 
@@ -141,4 +143,4 @@ Drizzle Kit does not auto-generate down migration scripts. Follow these rules fo
 
 ---
 
-_Last verified against: v1.0.0 (45d81a7, documentation branch, 2026-11-18)_
+_Last verified against: v1.0.0 (4ebc774, documentation branch, 2026-11-22)_

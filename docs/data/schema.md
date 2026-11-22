@@ -1,10 +1,10 @@
 ---
-description: Complete reference for all 8 PostgreSQL enums, 28 application tables, foreign keys, check constraints, and B-tree indexes in Writespace.
+description: Complete reference for all 8 PostgreSQL enums, 30 application tables, foreign keys, check constraints, and B-tree indexes in Writespace.
 ---
 
-# Database Schema Reference  
+# Database Schema Reference
 
-![Data and Storage section banner](../assets/banners/data.svg)  
+![Data and Storage section banner](../assets/banners/data.svg)
 
 > **Purpose:** Provide a complete, column-by-column and index-by-index reference for every PostgreSQL enum and table defined in `src/db/schema/` and `drizzle/0000_initial_schema.sql`.
 > **Audience:** Internal backend developers and database maintainers.
@@ -12,9 +12,9 @@ description: Complete reference for all 8 PostgreSQL enums, 28 application table
 
 ## Overview
 
-Writespace's relational schema consists of **8 PostgreSQL enums** and **28 application tables** in the `public` schema (`src/db/schema/index.ts`, `drizzle/0000_initial_schema.sql`), plus Drizzle Kit's migration tracking table `drizzle.__drizzle_migrations` (`drizzle.config.ts`). All timestamps use `timestamp with time zone` (`timestamptz`), and primary keys use `uuid` (`gen_random_uuid()`), composite UUID pairs, or `serial` integers (`content_shares`, `interaction_events`).
+Writespace's relational schema consists of **8 PostgreSQL enums** and **30 application tables** in the `public` schema (`src/db/schema/index.ts`, `drizzle/0000_initial_schema.sql`), plus Drizzle Kit's migration tracking table `drizzle.__drizzle_migrations` (`drizzle.config.ts`). All timestamps use `timestamp with time zone` (`timestamptz`), and primary keys use `uuid` (`gen_random_uuid()`), composite UUID pairs, or `serial` integers (`content_shares`, `interaction_events`).
 
-To keep the entity-relationship diagrams readable, the 28 tables are split across three domain diagrams below.
+To keep the entity-relationship diagrams readable, the 30 tables are split across three domain diagrams below.
 
 ## PostgreSQL enums (`public`)
 
@@ -101,8 +101,6 @@ erDiagram
     text outcome
   }
 ```
-
-# Database Schema
 
 ## 1. users (`src/db/schema/users.ts`)
 
@@ -249,7 +247,7 @@ Stores account identity, profile fields, external social links, denormalized cou
 - `security_events_session_occurred_idx` (`(session_id, occurred_at DESC)`)
 - `security_events_type_occurred_idx` (`(event_type, occurred_at DESC)`)
 
-## Group 2: Shared content & social interactions (11 tables)
+## Group 2: Shared content & social interactions (13 tables)
 
 **Diagram: Shared Content & Interactions Schema ER**
 
@@ -269,6 +267,9 @@ erDiagram
   CONTENT_ITEMS ||--o{ CONTENT_SAVES : "content_item_id (CASCADE)"
   CONTENT_ITEMS ||--o{ CONTENT_SHARES : "content_item_id (CASCADE)"
   USERS ||--o{ INTERACTION_EVENTS : "actor_id (CASCADE)"
+  ARTICLES ||--o{ ARTICLE_MEDIA : "article_id (SET NULL)"
+  USERS ||--o{ ARTICLE_MEDIA : "user_id (CASCADE)"
+  USERS ||--o{ CONTENT_REPORTS : "reporter_id (CASCADE)"
 
   CONTENT_ITEMS {
     uuid id PK
@@ -340,6 +341,21 @@ erDiagram
     interaction_event_target_type target_type
     uuid target_id
   }
+  ARTICLE_MEDIA {
+    uuid id PK
+    uuid user_id FK
+    uuid article_id FK
+    text url
+    text public_id UK
+  }
+  CONTENT_REPORTS {
+    uuid id PK
+    uuid reporter_id FK
+    text target_type
+    uuid target_id
+    text reason
+    text status
+  }
 ```
 
 ## 8. content_items (`src/db/schema/content-items.ts`)
@@ -361,6 +377,7 @@ erDiagram
 - `content_items_status_publish_date_id_idx` (`(status, publish_date, id)`): Drives keyset cursor pagination (`(publish_date, id) < (?, ?)`) on published Post and Article feeds.
 - `content_items_status_scheduled_at_idx` (`(status, scheduled_at)`): Prepared for scanning due `'scheduled'` items.
 - `content_items_author_created_idx` (`(author_id, created_at)`): Serves author-filtered content queries.
+- `content_items_author_type_status_updated_idx` (`(author_id, content_type, status, updated_at)`): Serves author-scoped draft and scheduled queries (`GET /api/v1/posts/me`, `GET /api/v1/articles/me`).
 
 ## 9. posts (`src/db/schema/posts.ts`)
 
@@ -369,6 +386,8 @@ erDiagram
 | `id`               | `uuid`   | NOT NULL | —                                    | PRIMARY KEY; FK -> `content_items.id` ON DELETE CASCADE |
 | `content_document` | `jsonb`  | NOT NULL | `'{"version":1,"blocks":[]}'::jsonb` | ContentDocument JSONB                                   |
 | `tags`             | `text[]` | NOT NULL | `'{}'`                               | Up to 5 tags enforced in DTO                            |
+
+- **Indexes (`posts`):** `posts_tags_gin_idx` (`USING gin (tags)`) accelerates tag-pill filtering (`?tag=<name>`).
 
 ## 10. articles (`src/db/schema/articles.ts`)
 
@@ -382,6 +401,8 @@ erDiagram
 | `tags`                                                                                   | `text[]`  | NOT NULL | `'{}'`                               | Up to 5 tags                                            |
 | `read_time`                                                                              | `integer` | NOT NULL | `0`                                  | Minutes at 200 WPM (`>= 1` when calculated)             |
 | `cover_image_url`, `cover_image_public_id`, `cover_image_alt_text`, `cover_image_credit` | `text`    | Nullable | `NULL`                               | Optional cover image metadata                           |
+
+- **Indexes (`articles`):** `articles_tags_gin_idx` (`USING gin (tags)`) accelerates tag-pill filtering (`?tag=<name>`).
 
 ## 11. post_media (`src/db/schema/post-media.ts`)
 
@@ -400,7 +421,45 @@ erDiagram
 - `post_media_post_position_uidx` (UNIQUE (`post_id`, `position`)): Prevents duplicate positions within a Post and orders `getMediaByPostIds` batch reads.
 - `post_media_post_idx` (`(post_id)`): Supports foreign-key lookups.
 
-## 12. content_mentions (`src/db/schema/content-mentions.ts`)
+## 12. article_media (`src/db/schema/article-media.ts`)
+
+Tracks inline images uploaded from the Article block editor (`POST /api/v1/articles/media/upload`) so ownership is verified before embedding and abandoned uploads (`article_id IS NULL`) can be swept asynchronously.
+
+| Column       | Type          | Nullable   | Default             | Constraints & Foreign Keys                                             |
+| :----------- | :------------ | :--------- | :------------------ | :--------------------------------------------------------------------- |
+| `id`         | `uuid`        | `NOT NULL` | `gen_random_uuid()` | `PRIMARY KEY`                                                          |
+| `user_id`    | `uuid`        | `NOT NULL` | —                   | `FK -> users.id ON DELETE CASCADE`                                     |
+| `article_id` | `uuid`        | Nullable   | `NULL`              | `FK -> articles.id ON DELETE SET NULL`                                 |
+| `url`        | `text`        | `NOT NULL` | —                   | Public HTTPS delivery URL returned by Cloudinary                       |
+| `public_id`  | `text`        | `NOT NULL` | —                   | Cloudinary asset identifier; `UNIQUE` (`article_media_public_id_uidx`) |
+| `created_at` | `timestamptz` | `NOT NULL` | `now()`             | —                                                                      |
+
+- **Indexes:**
+  - `article_media_public_id_uidx` (`UNIQUE (public_id)`): Prevents duplicate registration of the same Cloudinary asset.
+  - `article_media_article_idx` (`(article_id)`): Supports loading or unlinking all inline media attached to an Article.
+  - `article_media_user_created_idx` (`(user_id, created_at)`): Supports per-user upload lookups and abandoned-upload cleanup.
+
+## 13. content_reports (`src/db/schema/content-reports.ts`)
+
+Stores user-submitted abuse reports for Comments, Posts, and Articles. Uses `text` + SQL `CHECK` constraints rather than `pgEnum` and omits a foreign key on `target_id` because targets are polymorphic.
+
+| Column                     | Type          | Nullable   | Default             | Constraints & Foreign Keys                                                                                            |
+| :------------------------- | :------------ | :--------- | :------------------ | :-------------------------------------------------------------------------------------------------------------------- |
+| `id`                       | `uuid`        | `NOT NULL` | `gen_random_uuid()` | `PRIMARY KEY`                                                                                                         |
+| `reporter_id`              | `uuid`        | `NOT NULL` | —                   | `FK -> users.id ON DELETE CASCADE`                                                                                    |
+| `target_type`              | `text`        | `NOT NULL` | —                   | `CHECK (target_type IN ('CONTENT_ITEM', 'COMMENT'))` (`content_reports_target_type_check`)                            |
+| `target_id`                | `uuid`        | `NOT NULL` | —                   | Polymorphic UUID of `content_items.id` or `comments.id` (no FK)                                                       |
+| `reason`                   | `text`        | `NOT NULL` | —                   | `CHECK (reason IN ('spam', 'harassment', 'hate_speech', 'misinformation', 'other'))` (`content_reports_reason_check`) |
+| `details`                  | `text`        | Nullable   | `NULL`              | Optional context from reporter                                                                                        |
+| `status`                   | `text`        | `NOT NULL` | `'open'`            | `CHECK (status IN ('open', 'reviewed', 'dismissed'))` (`content_reports_status_check`)                                |
+| `created_at`, `updated_at` | `timestamptz` | `NOT NULL` | `now()`             | `$onUpdate` refreshes `updated_at`                                                                                    |
+
+- **Indexes:**
+  - `content_reports_reporter_target_uidx` (`UNIQUE (reporter_id, target_type, target_id)`): Prevents duplicate reports from the same user against the same item.
+  - `content_reports_status_created_idx` (`(status, created_at)`): Drives the moderation queue sorted by status and age.
+  - `content_reports_target_idx` (`(target_type, target_id)`): Supports counting distinct reports on a target.
+
+## 14. content_mentions (`src/db/schema/content-mentions.ts`)
 
 | Column              | Type          | Nullable | Default             | Constraints & Foreign Keys                 |
 | ------------------- | ------------- | -------- | ------------------- | ------------------------------------------ |
@@ -414,25 +473,26 @@ erDiagram
 - `content_mentions_item_user_uidx` (UNIQUE (`content_item_id`, `mentioned_user_id`)): Guarantees at most one mention record (and one notification) per user per content item.
 - `content_mentions_user_created_idx` (`(mentioned_user_id, created_at)`): Supports reverse "where was this user mentioned?" lookups.
 
-## 13. comments (`src/db/schema/comments.ts`)
+## 15. comments (`src/db/schema/comments.ts`)
 
-| Column                          | Type            | Nullable | Default             | Constraints & Foreign Keys                         |
-| ------------------------------- | --------------- | -------- | ------------------- | -------------------------------------------------- |
-| `id`                            | `uuid`          | NOT NULL | `gen_random_uuid()` | PRIMARY KEY                                        |
-| `content`                       | `varchar(2500)` | NOT NULL | —                   | Comment text (1–2500 chars)                        |
-| `content_item_id`               | `uuid`          | NOT NULL | —                   | FK -> `content_items.id` ON DELETE CASCADE         |
-| `author_id`                     | `uuid`          | NOT NULL | —                   | FK -> `users.id` ON DELETE RESTRICT                |
-| `parent_comment_id`             | `uuid`          | Nullable | `NULL`              | Self-FK -> `comments.id` ON DELETE CASCADE         |
-| `reaction_count`, `reply_count` | `integer`       | NOT NULL | `0`                 | CHECK (`reaction_count >= 0 AND reply_count >= 0`) |
-| `is_edited`                     | `boolean`       | NOT NULL | `false`             | Set to `true` on `updateComment`                   |
-| `created_at`, `updated_at`      | `timestamptz`   | NOT NULL | `now()`             | —                                                  |
+| Column                          | Type            | Nullable   | Default             | Constraints & Foreign Keys                                                                                       |
+| ------------------------------- | --------------- | ---------- | ------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `id`                            | `uuid`          | NOT NULL   | `gen_random_uuid()` | PRIMARY KEY                                                                                                      |
+| `content`                       | `varchar(2500)` | NOT NULL   | —                   | Comment text (1–2500 chars)                                                                                      |
+| `content_item_id`               | `uuid`          | NOT NULL   | —                   | FK -> `content_items.id` ON DELETE CASCADE                                                                       |
+| `author_id`                     | `uuid`          | NOT NULL   | —                   | FK -> `users.id` ON DELETE RESTRICT                                                                              |
+| `parent_comment_id`             | `uuid`          | Nullable   | `NULL`              | Self-FK -> `comments.id` ON DELETE CASCADE                                                                       |
+| `moderation_status`             | `text`          | `NOT NULL` | `'visible'`         | `CHECK (moderation_status IN ('visible', 'hidden_by_auto_mod', 'removed'))` (`comments_moderation_status_check`) |
+| `reaction_count`, `reply_count` | `integer`       | NOT NULL   | `0`                 | CHECK (`reaction_count >= 0 AND reply_count >= 0`)                                                               |
+| `is_edited`                     | `boolean`       | NOT NULL   | `false`             | Set to `true` on `updateComment`                                                                                 |
+| `created_at`, `updated_at`      | `timestamptz`   | NOT NULL   | `now()`             | —                                                                                                                |
 
 **Indexes:**
 
 - `comments_content_parent_created_id_idx` (`(content_item_id, parent_comment_id, created_at, id)`): Serves top-level comment cursor pagination (`WHERE content_item_id = ? AND parent_comment_id IS NULL`).
 - `comments_parent_created_id_idx` (`(parent_comment_id, created_at, id)`): Serves direct reply cursor pagination (`WHERE parent_comment_id = ?`).
 
-## 14–18. content_reactions, comment_reactions, content_saves, content_shares, interaction_events
+## 16–20. content_reactions, comment_reactions, content_saves, content_shares, interaction_events
 
 | Table                | Primary Key                    | Foreign Keys (ON DELETE)                                                             | Additional Columns & Indexes                                                                                                                                                                                                                                                         |
 | -------------------- | ------------------------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -535,7 +595,7 @@ erDiagram
   }
 ```
 
-## 19. outbox_events (`src/db/schema/outbox-events.ts`)
+## 21. outbox_events (`src/db/schema/outbox-events.ts`)
 
 | Column                                                                          | Type                  | Nullable | Default             | Constraints & Foreign Keys                                            |
 | ------------------------------------------------------------------------------- | --------------------- | -------- | ------------------- | --------------------------------------------------------------------- |
@@ -559,7 +619,7 @@ erDiagram
 - `outbox_events_status_lease_expires_idx` (`(status, lease_expires_at)`): Used to reclaim `'PROCESSING'` rows whose dispatcher lease expired.
 - `outbox_events_name_created_idx` (`(event_name, created_at)`) & `outbox_events_aggregate_idx` (`(aggregate_type, aggregate_id, occurred_at)`): Diagnostic and aggregate history lookups.
 
-## 20. processed_events (`src/db/schema/processed-events.ts`)
+## 22. processed_events (`src/db/schema/processed-events.ts`)
 
 | Column          | Type          | Nullable | Default        | Constraints & Foreign Keys                                                                                      |
 | --------------- | ------------- | -------- | -------------- | --------------------------------------------------------------------------------------------------------------- |
@@ -570,7 +630,7 @@ erDiagram
 
 **Indexes:** `processed_events_event_id_idx` (`(event_id)`) and `processed_events_processed_at_idx` (`(processed_at)`).
 
-## 21–23. notifications, notification_groups, notification_group_events
+## 23–25. notifications, notification_groups, notification_group_events
 
 | Table                                                        | Primary Key   | Key Columns & Check Constraints                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Key Indexes & Why They Exist                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ------------------------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -578,7 +638,7 @@ erDiagram
 | `notification_groups` (`notification-groups.ts`)             | `id` (`uuid`) | `recipient_user_id` (FK -> `users.id` CASCADE), `grouping_key`, `grouping_window_start`, `activity_type`, `resource_type`, `resource_id`, `group_count` (CHECK > 0), `first_activity_at`, `last_activity_at`, `status` (CHECK IN (`'active'`, `'closed'`)).                                                                                                                                                                                                                                                                         | `notification_groups_active_window_uq` (UNIQUE (`recipient_user_id`, `grouping_key`, `grouping_window_start`) WHERE `status = 'active'`) ensures only one active group exists per 5-minute window while allowing a new group if the previous one was closed; `notification_groups_recipient_activity_idx` (`(recipient_user_id, last_activity_at)`).                                                                                                                                                              |
 | `notification_group_events` (`notification-group-events.ts`) | `id` (`uuid`) | `group_id` (FK -> `notification_groups.id` CASCADE), `notification_id` (FK -> `notifications.id` SET NULL), `source_event_id` (`uuid`), `actor_user_id` (FK -> `users.id` SET NULL), `occurred_at`.                                                                                                                                                                                                                                                                                                                                 | `notification_group_events_group_source_uq` (UNIQUE (`group_id`, `source_event_id`)) prevents a retried event from incrementing `group_count` twice; `notification_group_events_group_occurred_idx` (`(group_id, occurred_at)`) supports the `ROW_NUMBER()` 3-actor preview query.                                                                                                                                                                                                                                |
 
-## 24–28. notification_preferences, notification_user_settings, notification_deliveries, notification_delivery_attempts, notification_suppressions
+## 26-30. notification_preferences, notification_user_settings, notification_deliveries, notification_delivery_attempts, notification_suppressions
 
 | Table                            | Primary Key                        | Key Columns & Check Constraints                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Key Indexes & Why They Exist                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | -------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -609,4 +669,4 @@ Partial unique indexes on `notifications` (`notifications_recipient_dedupe_uq`, 
 - [Data Retention, Anonymization & PII](./retention-and-pii.md)
 - [Domain Model & Entities](../concepts/domain-model.md)
 
-_Last verified against: v1.0.0 (45d81a7, documentation branch, 2026-11-18)_
+_Last verified against: v1.0.0 (4ebc774, documentation branch, 2026-11-22)_

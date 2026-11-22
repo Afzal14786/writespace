@@ -1,10 +1,14 @@
 import { Router, RequestHandler } from "express";
 import { interactionsController } from "./interactions.controllers";
-import { authenticate } from "../../shared/middlewares/auth.middleware";
+import {
+  authenticate,
+  optionalAuthenticate,
+} from "@shared/middlewares/auth.middleware";
 import { validate } from "../../shared/middlewares/validate.middleware";
 import { addCommentSchema } from "./dtos/add-comment.dto";
 import { updateCommentSchema } from "./dtos/update-comment.dto";
 import { setReactionSchema } from "./dtos/set-reaction.dto";
+import { createReportSchema } from "./dtos/create-report.dto";
 
 const router = Router();
 
@@ -13,18 +17,19 @@ const router = Router();
 /**
  * GET /interactions/content/:contentItemId/comments
  *
- * Retrieve top-level comments for a Post or Article.
+ * Retrieve visible top-level comments for a published Post or Article.
+ * Publicly readable via optionalAuthenticate.
  */
 router.get(
   "/content/:contentItemId/comments",
-  authenticate as RequestHandler,
+  optionalAuthenticate as RequestHandler,
   interactionsController.getContentItemComments as RequestHandler,
 );
 
 /**
  * POST /interactions/content/:contentItemId/comments
  *
- * Add a comment or reply to a Post or Article.
+ * Add a comment or reply to a published Post or Article.
  */
 router.post(
   "/content/:contentItemId/comments",
@@ -38,11 +43,11 @@ router.post(
 /**
  * GET /interactions/comments/:postId
  *
- * Legacy Post comment listing endpoint.
+ * Legacy Post comment listing endpoint (publicly readable via optionalAuthenticate).
  */
 router.get(
   "/comments/:postId",
-  authenticate as RequestHandler,
+  optionalAuthenticate as RequestHandler,
   interactionsController.getTopLevelComments as RequestHandler,
 );
 
@@ -62,19 +67,17 @@ router.post(
 
 router.get(
   "/comments/:commentId/replies",
-  authenticate as RequestHandler,
+  optionalAuthenticate as RequestHandler,
   interactionsController.getCommentReplies as RequestHandler,
 );
 
 /**
- * Get a specific comment by ID.
- *
- * A distinct path is required because GET /comments/:postId
- * is already used to retrieve top-level comments.
+ * Get a specific visible comment by ID.
+ * Publicly readable via optionalAuthenticate.
  */
 router.get(
   "/comments/:commentId/detail",
-  authenticate as RequestHandler,
+  optionalAuthenticate as RequestHandler,
   interactionsController.getCommentById as RequestHandler,
 );
 
@@ -91,7 +94,22 @@ router.delete(
   interactionsController.deleteComment as RequestHandler,
 );
 
-// Reactions
+// Canonical content-item reactions (Posts and Articles)
+
+router.post(
+  "/content/:contentItemId/reaction",
+  authenticate as RequestHandler,
+  validate(setReactionSchema),
+  interactionsController.setContentItemReaction as RequestHandler,
+);
+
+router.delete(
+  "/content/:contentItemId/reaction",
+  authenticate as RequestHandler,
+  interactionsController.removeContentItemReaction as RequestHandler,
+);
+
+// Legacy Post-compatible reactions
 
 router.post(
   "/posts/:postId/reaction",
@@ -141,33 +159,18 @@ router.get(
 
 // Generic content-item saves (Posts and Articles)
 
-/**
- * POST /interactions/content/:contentItemId/save
- *
- * Save a Post or Article.
- */
 router.post(
   "/content/:contentItemId/save",
   authenticate as RequestHandler,
   interactionsController.saveContentItem as RequestHandler,
 );
 
-/**
- * DELETE /interactions/content/:contentItemId/save
- *
- * Remove a saved Post or Article.
- */
 router.delete(
   "/content/:contentItemId/save",
   authenticate as RequestHandler,
   interactionsController.unsaveContentItem as RequestHandler,
 );
 
-/**
- * GET /interactions/saved-content
- *
- * Retrieve the current user's saved Posts and Articles together.
- */
 router.get(
   "/saved-content",
   authenticate as RequestHandler,
@@ -212,6 +215,20 @@ router.get(
   "/posts/:postId/my-shares",
   authenticate as RequestHandler,
   interactionsController.getUserPostShares as RequestHandler,
+);
+
+// Reports
+
+/**
+ * POST /interactions/reports
+ *
+ * Submit an abuse report for a published ContentItem or visible Comment.
+ */
+router.post(
+  "/reports",
+  authenticate as RequestHandler,
+  validate(createReportSchema),
+  interactionsController.createReport as RequestHandler,
 );
 
 export const interactionsRoutes = router;
