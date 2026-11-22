@@ -6,6 +6,10 @@ import { CreatePostSchema } from "./dtos/create-post.dto";
 import { updatePostSchema } from "./dtos/update-post.dto";
 
 import type { UpdatePostData } from "./services/post-command.service";
+import {
+  POST_STATUS_FILTERS,
+  type PostStatusFilter,
+} from "./services/post-query.service";
 import type { PostMediaItem } from "./interfaces/post.interface";
 
 import { ApiResponse } from "@shared/utils/api-response";
@@ -19,10 +23,11 @@ import type { PublicUser } from "@modules/users/interface/user.interface";
 import type { CloudinaryFilesMap } from "@shared/types/cloudinary-file";
 
 /**
- * Authenticated Express request.
+ * Authenticated or optionally-authenticated Express request.
  *
- * The authentication middleware populates `user` before protected
- * controller methods are executed.
+ * `authenticate` guarantees `user` is populated; `optionalAuthenticate`
+ * populates `user` when a valid Bearer token is provided and leaves it
+ * `undefined` for public visitors.
  */
 interface AuthRequest<
   ReqBody = unknown,
@@ -34,9 +39,7 @@ interface AuthRequest<
 
 /**
  * Convert an unknown request body into a plain object.
- *
- * This also protects DTO parsing from unexpected payload types such as
- * arrays, strings, or null values.
+ * Protects DTO parsing from unexpected payload types such as arrays or null.
  */
 function getRequestBody(body: unknown): Record<string, unknown> {
   if (body === undefined || body === null) {
@@ -56,11 +59,8 @@ function getRequestBody(body: unknown): Record<string, unknown> {
 /**
  * Parse fields that may arrive as JSON strings through multipart/form-data.
  *
- * For application/json requests, these fields are already objects or arrays
- * and are passed through unchanged.
- *
- * For multipart/form-data requests, complex values commonly arrive as
- * strings and need parsing before Zod validation.
+ * JSON requests pass through unchanged; empty optional multipart strings are
+ * treated as omitted.
  */
 function parseJsonFields(
   body: Record<string, unknown>,
@@ -75,7 +75,6 @@ function parseJsonFields(
       continue;
     }
 
-    // An empty optional multipart field is treated as omitted.
     if (value.trim() === "") {
       delete parsedBody[field];
       continue;
@@ -95,10 +94,7 @@ function parseJsonFields(
 }
 
 /**
- * Format Zod validation issues into a readable API error.
- *
- * Keeping validation feedback in one place avoids duplicating error
- * formatting logic in create and update handlers.
+ * Format Zod validation issues into a readable API error message.
  */
 function getValidationMessage(
   issues: Array<{
@@ -115,16 +111,34 @@ function getValidationMessage(
     .join("; ");
 }
 
+/**
+ * Parse and validate an optional `?status=` query parameter for `/posts/me`.
+ */
+function parsePostStatusFilter(
+  value: string | undefined,
+): PostStatusFilter | undefined {
+  if (value === undefined || value.trim() === "") {
+    return undefined;
+  }
+
+  const normalized = value.trim().toLowerCase();
+
+  if (!POST_STATUS_FILTERS.includes(normalized as PostStatusFilter)) {
+    throw new AppError(
+      HTTP_STATUS.BAD_REQUEST,
+      `Invalid status filter. Must be one of: ${POST_STATUS_FILTERS.join(", ")}`,
+    );
+  }
+
+  return normalized as PostStatusFilter;
+}
+
 class PostsController {
   /**
    * Create a new Post.
    *
-   * Supported request formats:
-   * - application/json
-   * - multipart/form-data with an optional `media` field
-   *
-   * When multipart/form-data is used, `contentDocument` and `tags`
-   * should be submitted as JSON strings.
+   * Supports `application/json` and `multipart/form-data` (up to 5 images
+   * in the `media` field).
    */
   public createPost = async (
     req: AuthRequest,
@@ -136,22 +150,12 @@ class PostsController {
 
       const files = req.files as CloudinaryFilesMap | undefined;
 
-      /*
-       * Convert newly uploaded Cloudinary files into the Post module's
-       * internal media representation.
-       */
       const mediaFiles = files?.["media"] ?? [];
 
       const media: PostMediaItem[] = mediaFiles.map((file) =>
         postMediaService.createMediaItem(file.location, file.public_id),
       );
 
-      /*
-       * Normalize multipart fields before validating the request.
-       *
-       * `contentDocument` and `tags` may be JSON strings when the request
-       * uses multipart/form-data.
-       */
       const requestBody = parseJsonFields(getRequestBody(req.body), [
         "contentDocument",
         "tags",
@@ -173,10 +177,6 @@ class PostsController {
         media,
       };
 
-      /*
-       * The service handles persistence, ownership checks, mentions,
-       * lifecycle validation, and media database records.
-       */
       const createdPost = await postService.createPost(authorId, payload);
 
       new ApiResponse(
@@ -191,16 +191,9 @@ class PostsController {
   };
 
   /**
-   * Get public social-sharing metadata for a Post.
+   * Get public social-sharing metadata for a published Post.
    *
-   * This endpoint is intentionally unauthenticated because external
-   * social-media crawlers need to retrieve preview information.
-   *
-   * Only published Posts are returned. Draft and scheduled Posts
-   * are treated as not found by the preview service.
-   *
-   * The response is safe to cache because it contains only public
-   * Post and author information.
+   * Intentionally unauthenticated for external social crawlers.
    */
   public getPostPreview = async (
     req: AuthRequest,
@@ -210,7 +203,6 @@ class PostsController {
     try {
       const postId = req.params.id;
 
-      // Validate the UUID before passing it to PostgreSQL.
       const UUID_REGEX =
         /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -220,12 +212,6 @@ class PostsController {
 
       const preview = await postPreviewService.getPublicPostPreview(postId);
 
-      /*
-       * Allow browsers and shared caches to reuse public preview data.
-       *
-       * Keep the browser cache relatively short because Post content
-       * and attachments can change after publication.
-       */
       res.setHeader(
         "Cache-Control",
         "public, max-age=60, s-maxage=300, stale-while-revalidate=600",
@@ -243,12 +229,68 @@ class PostsController {
   };
 
   /**
+   * Fetch a paginated list of the authenticated author's own Posts
+   * (`GET /api/v1/posts/me`), supporting `?status=draft|scheduled|published`,
+   * `?limit=1..50`, and `?cursor=`.
+   */
+  public getMyPosts = async (
+    req: AuthRequest<
+      unknown,
+      {
+        cursor?: string;
+        limit?: string;
+        status?: string;
+      }
+    >,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    try {
+      const authorId = req.user!.id;
+      const cursor = req.query.cursor;
+      const limitQuery = req.query.limit;
+      const statusFilter = parsePostStatusFilter(req.query.status);
+
+      const limit = limitQuery === undefined ? 20 : Number(limitQuery);
+
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+        throw new AppError(
+          HTTP_STATUS.BAD_REQUEST,
+          "Limit must be an integer between 1 and 50",
+        );
+      }
+
+      const { posts, nextCursor } = await postService.getMyPosts(
+        authorId,
+        limit,
+        statusFilter,
+        cursor,
+      );
+
+      new ApiResponse(res, HTTP_STATUS.OK, "My posts fetched successfully", {
+        posts,
+        pagination: {
+          limit,
+          nextCursor,
+        },
+      }).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  /**
    * Fetch a paginated feed of published Posts.
    *
+   * Publicly accessible via `optionalAuthenticate`. When authenticated,
+   * each item includes `myReaction`, `isLikedByMe`, `isSavedByMe`, and
+   * `author.isFollowingByMe`.
+   *
    * Optional query parameters:
-   * - limit: number of records per page
-   * - cursor: opaque pagination cursor
-   * - authorId: restrict results to one author
+   * - `limit`: integer 1..50 (default 20)
+   * - `cursor`: opaque pagination cursor
+   * - `authorId`: restrict results to one author UUID
+   * - `tag`: filter published Posts containing the specified tag
    */
   public getPosts = async (
     req: AuthRequest<
@@ -257,6 +299,7 @@ class PostsController {
         cursor?: string;
         limit?: string;
         authorId?: string;
+        tag?: string;
       }
     >,
     res: Response,
@@ -266,6 +309,7 @@ class PostsController {
       const cursor = req.query.cursor;
       const limitQuery = req.query.limit;
       const authorIdFilter = req.query.authorId;
+      const tagFilter = req.query.tag;
 
       const limit = limitQuery === undefined ? 20 : Number(limitQuery);
 
@@ -283,6 +327,7 @@ class PostsController {
         cursor,
         requesterId,
         authorIdFilter,
+        tagFilter,
       );
 
       new ApiResponse(res, HTTP_STATUS.OK, "Posts fetched successfully", {
@@ -298,10 +343,10 @@ class PostsController {
   };
 
   /**
-   * Fetch one Post by its ID.
+   * Fetch one Post by its UUID.
    *
-   * The query service determines whether the requester is allowed
-   * to see the requested Post.
+   * Published Posts are publicly readable; draft/scheduled Posts require the
+   * authenticated owner (`optionalAuthenticate`).
    */
   public getPost = async (
     req: AuthRequest,
@@ -326,18 +371,8 @@ class PostsController {
   };
 
   /**
-   * Update an existing Post.
-   *
-   * The client can:
-   * - Change the structured content document.
-   * - Change tags.
-   * - Change its lifecycle status.
-   * - Change its scheduled publication time.
-   * - Upload additional images.
-   * - Remove existing images using their database attachment IDs.
-   *
-   * Existing images are retained by default. The client does not need
-   * to resend their URLs or Cloudinary public IDs.
+   * Update an existing Post (content, tags, lifecycle status, schedule,
+   * added images, or removed media attachment UUIDs).
    */
   public updatePost = async (
     req: AuthRequest,
@@ -350,38 +385,18 @@ class PostsController {
 
       const files = req.files as CloudinaryFilesMap | undefined;
 
-      /*
-       * 1. Process newly uploaded images.
-       *
-       * Cloudinary provides the image URL and public ID.
-       * Convert them into the Post module's media representation.
-       */
       const mediaFiles = files?.["media"] ?? [];
 
       const media: PostMediaItem[] = mediaFiles.map((file) =>
         postMediaService.createMediaItem(file.location, file.public_id),
       );
 
-      /*
-       * 2. Parse multipart/form-data fields.
-       *
-       * Complex values such as contentDocument, tags, and removeMediaIds
-       * may arrive as JSON strings rather than JavaScript objects/arrays.
-       *
-       * For application/json requests, they are already parsed.
-       */
       const requestBody = parseJsonFields(getRequestBody(req.body), [
         "contentDocument",
         "tags",
         "removeMediaIds",
       ]);
 
-      /*
-       * 3. Validate the request using the update DTO.
-       *
-       * The DTO validates the document structure, tags, lifecycle fields,
-       * and UUIDs of media attachment records being removed.
-       */
       const validation = updatePostSchema.safeParse({
         body: requestBody,
       });
@@ -393,15 +408,6 @@ class PostsController {
         );
       }
 
-      /*
-       * 4. Construct the command-service payload.
-       *
-       * removeMediaIds contains post_media.id values.
-       * It does not contain Cloudinary public IDs.
-       *
-       * If no new images were uploaded, omit `media` so the command
-       * service knows that no new attachments were supplied.
-       */
       const { removeMediaIds, ...updateFields } = validation.data.body;
 
       const payload: UpdatePostData = {
@@ -412,13 +418,6 @@ class PostsController {
         ...(media.length > 0 ? { media } : {}),
       };
 
-      /*
-       * 5. Execute the update.
-       *
-       * The command service handles ownership, lifecycle validation,
-       * database updates, mention synchronization, media synchronization,
-       * and cleanup of removed Cloudinary assets.
-       */
       const updatedPost = await postService.updatePost(
         postId,
         authorId,
@@ -437,11 +436,7 @@ class PostsController {
   };
 
   /**
-   * Permanently delete a Post.
-   *
-   * Deletion is restricted to the Post owner.
-   * Cloudinary cleanup and related database deletion are handled
-   * by the command service.
+   * Permanently delete a Post (owner only).
    */
   public deletePost = async (
     req: AuthRequest,
@@ -466,9 +461,7 @@ class PostsController {
   };
 
   /**
-   * Like or unlike a Post.
-   *
-   * The interactions module handles reaction persistence.
+   * Like or unlike a published Post.
    */
   public likePost = async (
     req: AuthRequest,
