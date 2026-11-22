@@ -50,3 +50,6 @@ export * from "./relations";
 
 // Waitlist
 export * from "./waitlist";
+
+export * from "./article-media";
+export * from "./content-reports";
