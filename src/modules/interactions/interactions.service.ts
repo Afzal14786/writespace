@@ -4,6 +4,12 @@ import { followService } from "./services/follow.service";
 import { saveService } from "./services/save.service";
 import { shareService } from "./services/share.service";
 
+import {
+  reportService,
+  type CreatedContentReport,
+} from "./services/report.service";
+import type { CreateReportInput } from "./dtos/create-report.dto";
+
 import type {
   ReactionType,
   ReactionResult,
@@ -386,6 +392,18 @@ class InteractionsService {
     postId: string,
   ): Promise<ShareResult[]> {
     return shareService.getUserPostShares(userId, postId);
+  }
+
+  // Reports
+
+  /**
+   * Submit an abuse report against a published ContentItem or visible Comment.
+   */
+  async createReport(
+    reporterId: string,
+    input: CreateReportInput,
+  ): Promise<CreatedContentReport> {
+    return reportService.createReport(reporterId, input);
   }
 }
 
