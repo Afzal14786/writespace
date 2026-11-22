@@ -1,4 +1,4 @@
-import { count, eq, isNotNull, sum } from "drizzle-orm";
+import { and, count, eq, isNotNull, sum } from "drizzle-orm";
 
 import type { SeedTransaction } from "./seed-types";
 
@@ -10,11 +10,10 @@ import {
   contentShares,
   follows,
   users,
-} from "../../db/schema";
+} from "@db/schema";
 
 export async function seedCounters(tx: SeedTransaction) {
-  // 1. Aggregate authored content and read counts.
-
+  // 1. Aggregate published authored content and read counts.
   const userContentStats = await tx
     .select({
       authorId: contentItems.authorId,
@@ -22,6 +21,7 @@ export async function seedCounters(tx: SeedTransaction) {
       totalReads: sum(contentItems.viewCount),
     })
     .from(contentItems)
+    .where(eq(contentItems.status, "published"))
     .groupBy(contentItems.authorId);
 
   const contentStatsByUser = new Map(
@@ -35,92 +35,70 @@ export async function seedCounters(tx: SeedTransaction) {
   );
 
   // 2. Aggregate follower and following counts.
-
   const followingStats = await tx
-    .select({
-      userId: follows.followerId,
-      total: count(),
-    })
+    .select({ userId: follows.followerId, total: count() })
     .from(follows)
     .groupBy(follows.followerId);
 
   const followerStats = await tx
-    .select({
-      userId: follows.followingId,
-      total: count(),
-    })
+    .select({ userId: follows.followingId, total: count() })
     .from(follows)
     .groupBy(follows.followingId);
 
   const followingByUser = new Map(
     followingStats.map((row) => [row.userId, Number(row.total)]),
   );
-
   const followersByUser = new Map(
     followerStats.map((row) => [row.userId, Number(row.total)]),
   );
 
-  // 3. Aggregate content reactions, comments, and shares.
-
+  // 3. Aggregate content reactions, visible comments, and shares.
   const contentReactionStats = await tx
-    .select({
-      contentItemId: contentReactions.contentItemId,
-      total: count(),
-    })
+    .select({ contentItemId: contentReactions.contentItemId, total: count() })
     .from(contentReactions)
     .groupBy(contentReactions.contentItemId);
 
   const contentCommentStats = await tx
-    .select({
-      contentItemId: comments.contentItemId,
-      total: count(),
-    })
+    .select({ contentItemId: comments.contentItemId, total: count() })
     .from(comments)
+    .where(eq(comments.moderationStatus, "visible"))
     .groupBy(comments.contentItemId);
 
   const contentShareStats = await tx
-    .select({
-      contentItemId: contentShares.contentItemId,
-      total: count(),
-    })
+    .select({ contentItemId: contentShares.contentItemId, total: count() })
     .from(contentShares)
     .groupBy(contentShares.contentItemId);
 
   const reactionsByContent = new Map(
     contentReactionStats.map((row) => [row.contentItemId, Number(row.total)]),
   );
-
   const commentsByContent = new Map(
     contentCommentStats.map((row) => [row.contentItemId, Number(row.total)]),
   );
-
   const sharesByContent = new Map(
     contentShareStats.map((row) => [row.contentItemId, Number(row.total)]),
   );
 
-  // 4. Aggregate comment reactions and direct replies.
-
+  // 4. Aggregate comment reactions and direct visible replies.
   const commentReactionStats = await tx
-    .select({
-      commentId: commentReactions.commentId,
-      total: count(),
-    })
+    .select({ commentId: commentReactions.commentId, total: count() })
     .from(commentReactions)
     .groupBy(commentReactions.commentId);
 
   const commentReplyStats = await tx
-    .select({
-      parentCommentId: comments.parentCommentId,
-      total: count(),
-    })
+    .select({ parentCommentId: comments.parentCommentId, total: count() })
     .from(comments)
-    .where(isNotNull(comments.parentCommentId))
+    .where(
+      and(
+        isNotNull(comments.parentCommentId),
+        eq(comments.moderationStatus, "visible"),
+      ),
+    )
     .groupBy(comments.parentCommentId);
 
   const reactionsByComment = new Map(
     commentReactionStats.map((row) => [row.commentId, Number(row.total)]),
   );
-
   const repliesByComment = new Map<string, number>();
 
   for (const row of commentReplyStats) {
@@ -130,12 +108,7 @@ export async function seedCounters(tx: SeedTransaction) {
   }
 
   // 5. Write user counters.
-
-  const userRows = await tx
-    .select({
-      id: users.id,
-    })
-    .from(users);
+  const userRows = await tx.select({ id: users.id }).from(users);
 
   for (const user of userRows) {
     const contentStats = contentStatsByUser.get(user.id);
@@ -152,11 +125,8 @@ export async function seedCounters(tx: SeedTransaction) {
   }
 
   // 6. Write content item counters.
-
   const contentRows = await tx
-    .select({
-      id: contentItems.id,
-    })
+    .select({ id: contentItems.id })
     .from(contentItems);
 
   for (const content of contentRows) {
@@ -171,12 +141,7 @@ export async function seedCounters(tx: SeedTransaction) {
   }
 
   // 7. Write comment counters.
-
-  const commentRows = await tx
-    .select({
-      id: comments.id,
-    })
-    .from(comments);
+  const commentRows = await tx.select({ id: comments.id }).from(comments);
 
   for (const comment of commentRows) {
     await tx

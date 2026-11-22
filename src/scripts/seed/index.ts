@@ -2,38 +2,52 @@ import { count } from "drizzle-orm";
 
 import { db, pool } from "../../db";
 import {
+  articleMedia,
   articles,
+  authChallenges,
+  authIdentities,
+  authSessions,
   commentReactions,
   comments,
   contentItems,
   contentMentions,
   contentReactions,
+  contentReports,
   contentSaves,
   contentShares,
   follows,
   interactionEvents,
   notificationDeliveries,
+  notificationDeliveryAttempts,
+  notificationGroupEvents,
+  notificationGroups,
+  notificationPreferences,
+  notificationSuppressions,
+  notificationUserSettings,
   notifications,
+  outboxEvents,
   postMedia,
   posts,
+  processedEvents,
+  refreshTokens,
+  securityEvents,
   users,
-} from "../../db/schema";
+  waitlistSubscribers,
+} from "@db/schema";
 
-import { seedUsers } from "./users.seed";
+import { seedAuthAndWaitlist } from "./auth.seed";
 import { seedContent } from "./content.seed";
-import { seedSocialData } from "./social.seed";
+import { seedCounters } from "./counters.seed";
 import { seedInteractionData } from "./interactions.seed";
 import { seedNotifications } from "./notifications.seed";
-import { seedCounters } from "./counters.seed";
+import { seedSocialData } from "./social.seed";
+import { seedUsers } from "./users.seed";
 
 async function main() {
   try {
     const summary = await db.transaction(async (tx) => {
-      // Avoid creating duplicate demo data on top of existing user records.
       const [existingUser] = await tx
-        .select({
-          id: users.id,
-        })
+        .select({ id: users.id })
         .from(users)
         .limit(1);
 
@@ -44,91 +58,145 @@ async function main() {
       }
 
       console.log("[seed] Creating demo users...");
-      await seedUsers(tx);
+      const passwordHashByUserId = await seedUsers(tx);
 
-      console.log("[seed] Creating Posts and Articles...");
+      console.log("[seed] Creating auth records and waitlist subscribers...");
+      const auth = await seedAuthAndWaitlist(tx, passwordHashByUserId);
+
+      console.log("[seed] Creating Posts, Articles, and media...");
       await seedContent(tx);
 
       console.log("[seed] Creating follows and mentions...");
       const social = await seedSocialData(tx);
 
-      console.log("[seed] Creating comments and interactions...");
+      console.log("[seed] Creating comments, interactions, and reports...");
       const interactions = await seedInteractionData(tx);
 
-      console.log("[seed] Creating notifications and deliveries...");
+      console.log(
+        "[seed] Creating notifications, preferences, deliveries, and outbox history...",
+      );
       const notificationSummary = await seedNotifications(tx);
 
       console.log("[seed] Synchronizing denormalized counters...");
       const counters = await seedCounters(tx);
 
-      // Read final table counts from the same transaction.
-      const [userCount] = await tx.select({ total: count() }).from(users);
+      const tableCount = async (
+        table: Parameters<typeof tx.select>[0] extends never ? never : never,
+      ) => table;
+      void tableCount;
 
-      const [contentCount] = await tx
-        .select({ total: count() })
-        .from(contentItems);
-
-      const [postCount] = await tx.select({ total: count() }).from(posts);
-
-      const [articleCount] = await tx.select({ total: count() }).from(articles);
-
-      const [mediaCount] = await tx.select({ total: count() }).from(postMedia);
-
-      const [followCount] = await tx.select({ total: count() }).from(follows);
-
-      const [mentionCount] = await tx
-        .select({ total: count() })
-        .from(contentMentions);
-
-      const [commentCount] = await tx.select({ total: count() }).from(comments);
-
-      const [contentReactionCount] = await tx
-        .select({ total: count() })
-        .from(contentReactions);
-
-      const [commentReactionCount] = await tx
-        .select({ total: count() })
-        .from(commentReactions);
-
-      const [saveCount] = await tx
-        .select({ total: count() })
-        .from(contentSaves);
-
-      const [shareCount] = await tx
-        .select({ total: count() })
-        .from(contentShares);
-
-      const [notificationCount] = await tx
-        .select({ total: count() })
-        .from(notifications);
-
-      const [deliveryCount] = await tx
-        .select({ total: count() })
-        .from(notificationDeliveries);
-
-      const [eventCount] = await tx
-        .select({ total: count() })
-        .from(interactionEvents);
+      const [
+        usersCount,
+        followsCount,
+        authIdentitiesCount,
+        authSessionsCount,
+        refreshTokensCount,
+        authChallengesCount,
+        securityEventsCount,
+        contentItemsCount,
+        postsCount,
+        articlesCount,
+        postMediaCount,
+        articleMediaCount,
+        contentMentionsCount,
+        commentsCount,
+        contentReactionsCount,
+        commentReactionsCount,
+        contentSavesCount,
+        contentSharesCount,
+        contentReportsCount,
+        notificationsCount,
+        notificationGroupsCount,
+        notificationGroupEventsCount,
+        notificationPreferencesCount,
+        notificationUserSettingsCount,
+        notificationDeliveriesCount,
+        notificationDeliveryAttemptsCount,
+        notificationSuppressionsCount,
+        interactionEventsCount,
+        outboxEventsCount,
+        processedEventsCount,
+        waitlistCount,
+      ] = await Promise.all([
+        tx.select({ total: count() }).from(users),
+        tx.select({ total: count() }).from(follows),
+        tx.select({ total: count() }).from(authIdentities),
+        tx.select({ total: count() }).from(authSessions),
+        tx.select({ total: count() }).from(refreshTokens),
+        tx.select({ total: count() }).from(authChallenges),
+        tx.select({ total: count() }).from(securityEvents),
+        tx.select({ total: count() }).from(contentItems),
+        tx.select({ total: count() }).from(posts),
+        tx.select({ total: count() }).from(articles),
+        tx.select({ total: count() }).from(postMedia),
+        tx.select({ total: count() }).from(articleMedia),
+        tx.select({ total: count() }).from(contentMentions),
+        tx.select({ total: count() }).from(comments),
+        tx.select({ total: count() }).from(contentReactions),
+        tx.select({ total: count() }).from(commentReactions),
+        tx.select({ total: count() }).from(contentSaves),
+        tx.select({ total: count() }).from(contentShares),
+        tx.select({ total: count() }).from(contentReports),
+        tx.select({ total: count() }).from(notifications),
+        tx.select({ total: count() }).from(notificationGroups),
+        tx.select({ total: count() }).from(notificationGroupEvents),
+        tx.select({ total: count() }).from(notificationPreferences),
+        tx.select({ total: count() }).from(notificationUserSettings),
+        tx.select({ total: count() }).from(notificationDeliveries),
+        tx.select({ total: count() }).from(notificationDeliveryAttempts),
+        tx.select({ total: count() }).from(notificationSuppressions),
+        tx.select({ total: count() }).from(interactionEvents),
+        tx.select({ total: count() }).from(outboxEvents),
+        tx.select({ total: count() }).from(processedEvents),
+        tx.select({ total: count() }).from(waitlistSubscribers),
+      ]);
 
       return {
         tables: {
-          users: Number(userCount.total),
-          contentItems: Number(contentCount.total),
-          posts: Number(postCount.total),
-          articles: Number(articleCount.total),
-          postMedia: Number(mediaCount.total),
-          follows: Number(followCount.total),
-          contentMentions: Number(mentionCount.total),
-          comments: Number(commentCount.total),
-          contentReactions: Number(contentReactionCount.total),
-          commentReactions: Number(commentReactionCount.total),
-          contentSaves: Number(saveCount.total),
-          contentShares: Number(shareCount.total),
-          notifications: Number(notificationCount.total),
-          notificationDeliveries: Number(deliveryCount.total),
-          interactionEvents: Number(eventCount.total),
+          users: Number(usersCount[0].total),
+          follows: Number(followsCount[0].total),
+          authIdentities: Number(authIdentitiesCount[0].total),
+          authSessions: Number(authSessionsCount[0].total),
+          refreshTokens: Number(refreshTokensCount[0].total),
+          authChallenges: Number(authChallengesCount[0].total),
+          securityEvents: Number(securityEventsCount[0].total),
+          contentItems: Number(contentItemsCount[0].total),
+          posts: Number(postsCount[0].total),
+          articles: Number(articlesCount[0].total),
+          postMedia: Number(postMediaCount[0].total),
+          articleMedia: Number(articleMediaCount[0].total),
+          contentMentions: Number(contentMentionsCount[0].total),
+          comments: Number(commentsCount[0].total),
+          contentReactions: Number(contentReactionsCount[0].total),
+          commentReactions: Number(commentReactionsCount[0].total),
+          contentSaves: Number(contentSavesCount[0].total),
+          contentShares: Number(contentSharesCount[0].total),
+          contentReports: Number(contentReportsCount[0].total),
+          notifications: Number(notificationsCount[0].total),
+          notificationGroups: Number(notificationGroupsCount[0].total),
+          notificationGroupEvents: Number(
+            notificationGroupEventsCount[0].total,
+          ),
+          notificationPreferences: Number(
+            notificationPreferencesCount[0].total,
+          ),
+          notificationUserSettings: Number(
+            notificationUserSettingsCount[0].total,
+          ),
+          notificationDeliveries: Number(notificationDeliveriesCount[0].total),
+          notificationDeliveryAttempts: Number(
+            notificationDeliveryAttemptsCount[0].total,
+          ),
+          notificationSuppressions: Number(
+            notificationSuppressionsCount[0].total,
+          ),
+          interactionEvents: Number(interactionEventsCount[0].total),
+          outboxEvents: Number(outboxEventsCount[0].total),
+          processedEvents: Number(processedEventsCount[0].total),
+          waitlistSubscribers: Number(waitlistCount[0].total),
         },
         stages: {
+          auth,
           social,
           interactions,
           notifications: notificationSummary,
