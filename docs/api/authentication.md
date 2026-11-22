@@ -24,6 +24,13 @@ Writespace uses a two-token authentication model backed by `auth_sessions` and `
 | **Web Browser (Default)** | Omitted or `"web"`     | Set in `HttpOnly` cookie `refreshToken` (`path: "/"`, `maxAge: 604800000`, `secure: true` & `sameSite: "none"` in prod; `secure: false` & `sameSite: "lax"` in dev). **Omitted** from JSON body. | Sent automatically via browser `Cookie: refreshToken=<hex>` (`credentials: "include"`). (Fallback: also checks `req.body.refreshToken` if cookie is absent.) | **Enforced** whenever `refreshToken` cookie is present: `Origin` (or fallback `Referer`) must equal `new URL(CLIENT_URL).origin`. |
 | **Native App**            | `"native"`             | Returned in JSON response body (`data.refreshToken`). **No cookie is set.**                                                                                                                      | Sent in JSON request body: `{ "refreshToken": "<64-hex>" }`.                                                                                                 | Bypassed when no `refreshToken` cookie is present on the request.                                                                 |
 
+### Optional authentication (`optionalAuthenticate`)
+
+Public-readable endpoints (published feeds, single Articles/Posts, public profiles, profile OG images, suggested authors, and visible comments) use `optionalAuthenticate` (`src/shared/middlewares/auth.middleware.ts`):
+
+- **No `Authorization` header:** Leaves `req.user = undefined` and continues so unauthenticated visitors and Next.js SSR crawlers can read published content (`myReaction: null`, `isLikedByMe: false`, `isSavedByMe: false`, `isFollowingByMe: false`).
+- **`Authorization` header present:** Validates the `HS256` JWT and `auth_sessions` row strictly, returning the exact same `401 Unauthorized` errors (`"Token expired"`, `"Invalid token"`, `"Session expired or revoked"`) as `authenticate`. This ensures the first-party HTTP interceptor triggers its single-flight refresh flow instead of silently degrading an authenticated user into a guest view.
+
 {% hint style="warning" %}
 **Invalid `x-client-type` values fail with `400 Bad Request`:** Supplying any value other than `"web"` or `"native"` (case-insensitive) in `x-client-type` throws `400 Bad Request` (`"Invalid client type. Expected web or native."` in `src/modules/auth/auth.controller.ts`).
 {% endhint %}
@@ -84,4 +91,4 @@ Google (`GET /api/v1/auth/google`) and GitHub (`GET /api/v1/auth/github`) sign-i
 
 ---
 
-_Last verified against: v1.0.0 (d23f05b, documentation branch, 2026-11-18)_
+_Last verified against: v1.0.0 (editor/notion_compatable, 2026-11-22)_
