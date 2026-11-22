@@ -12,6 +12,14 @@ description: Version history and contract evolution of the Writespace first-part
 
 Because the Writespace API is a **first-party-only** contract consumed exclusively by the Writespace web and native client (`CLIENT_URL`), this changelog tracks the active v1 contract and the legacy compatibility aliases retained in `v1.0.0`.
 
+## Unreleased (`editor/notion_compatable`, `2026-11-22`) — Commit 1B: Expanded `ContentDocument` & Inline Article Media
+
+- **Added `POST /api/v1/articles/media/upload` (now 10 `/api/v1/articles/*` endpoints):** Accepts a multipart `image` upload (`<= 5 MB`), persists a tracking row in `article_media` (`article_id = NULL`), and returns `{ id, url, publicId, createdAt }` for embedding in Article `ContentImageBlock` nodes (`src/modules/articles/articles.routes.ts`).
+- **Expanded `ContentDocument` (`version: 1`) validation & domain logic:**
+  - **Articles:** Support all 10 block types (`paragraph`, `heading`, `code` with optional `filename`, `blockquote`, `callout`, `bulletList`, `orderedList`, `divider`, `image`, `table`) plus `InlineMark`s (`bold`, `italic`, `code`, `strikethrough`), capped at `500` blocks and `25` inline images. `ArticleCommandService` verifies `uploads/users/<userId>/` ownership, binds `article_media.articleId` atomically, and cleans up removed/deleted inline images after commit.
+  - **Posts:** Support the 6-block `PostContentBlock` subset (`paragraph`, `code`, `blockquote`, `bulletList`, `orderedList`, `divider`) plus `InlineMark`s (capped at `150` blocks and `6,000` visible characters), enforce `http:`/`https:` link URLs, and align tag length validation to `1..50` chars.
+- **Fixed seeded/external Article cover image edits:** `ArticleMediaService.fromDatabase` now permits cover images with `coverImagePublicId: null` so seeded Articles can be updated via `PUT /api/v1/articles/:id` without throwing `500`.
+
 ## `v1.0.0` (`12bc4d7`, `2026-11-17`) — Baseline Release
 
 ### 1. Shared content identity (`content_items`) & Articles API
@@ -54,12 +62,19 @@ The following routes remain mounted in `v1.0.0` for backward compatibility with 
 
 - **`/api/v1/ai/*` routes:** Mounted in `src/routes/index.ts` for v2 experimental development; excluded from the v1 contract (see [AI Integration (Gemini) — Coming in v2](../modules/ai.md)).
 
+## Unreleased (`editor/notion_compatable`, `2026-11-22`) — Commit 2: Public Read Access, Studio Drafts, Discovery & Moderation
+
+- **Optional Authentication (`optionalAuthenticate`):** Published feeds, single Posts/Articles, public profiles (`/users/profile/:username`), profile OG images (`/users/og/:username`), suggested authors, and visible comment threads are now publicly readable without a token while still returning `401` on expired/invalid Bearer tokens.
+- **Author Studio & Discovery Endpoints:** Added `GET /api/v1/posts/me`, `GET /api/v1/articles/me`, `GET /api/v1/articles/tags/popular`, `GET /api/v1/users/suggested`, and GIN-indexed `?tag=` filtering on Post and Article feeds.
+- **Hydrated Interaction State & Bookmarks:** Post and Article reads now batch-load `myReaction`, `isSavedByMe`, and `author.isFollowingByMe` (standardizing single-Article `isFollowingByMe` inside `author`); `GET /api/v1/interactions/saved-content` now returns fully hydrated Post/Article cards.
+- **Canonical Reactions & Abuse Reporting:** Added `POST / DELETE /api/v1/interactions/content/:contentItemId/reaction`, `POST /api/v1/interactions/reports`, `comments.moderation_status = 'visible'` filtering, and Cloudinary cleanup for replaced/failed user avatars and banners.
+
 ## Related
 
 - [API Overview & First-Party Scope](./overview.md)
 - [Endpoints Reference](./endpoints/README.md)
-- [Documentation Changelog](./changelog.md)
+- [Documentation Changelog](../changelog.md)
 
 ---
 
-_Last verified against: v1.0.0 (d23f05b, documentation branch, 2026-11-18)_
+_Last verified against: v1.0.0 (editor/notion_compatable, 2026-11-22)_
