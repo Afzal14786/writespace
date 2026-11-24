@@ -31,6 +31,64 @@ type PostMediaLookup = Map<string, PostMedia[]>;
 type PostReactionLookup = Map<string, PostReactionType>;
 type StringIdSet = Set<string>;
 
+export interface HydratedMention {
+  id: string;
+  username: string;
+  fullname: (typeof users.$inferSelect)["fullname"];
+  profileImageUrl: (typeof users.$inferSelect)["profileImageUrl"];
+}
+
+type PostMentionLookup = Map<string, HydratedMention[]>;
+
+function extractMentionUserIds(doc: unknown): string[] {
+  if (!doc || typeof doc !== "object" || !("blocks" in doc)) {
+    return [];
+  }
+
+  const blocks = (doc as { blocks?: unknown }).blocks;
+  if (!Array.isArray(blocks)) {
+    return [];
+  }
+
+  const ids = new Set<string>();
+
+  const collectInline = (nodes: unknown) => {
+    if (!Array.isArray(nodes)) return;
+    for (const node of nodes) {
+      if (
+        node &&
+        typeof node === "object" &&
+        (node as { type?: unknown }).type === "mention" &&
+        typeof (node as { userId?: unknown }).userId === "string"
+      ) {
+        const userId = (node as { userId: string }).userId.trim();
+        if (UUID_REGEX.test(userId)) {
+          ids.add(userId);
+        }
+      }
+    }
+  };
+
+  for (const block of blocks) {
+    if (!block || typeof block !== "object") continue;
+    const record = block as { children?: unknown; items?: unknown };
+
+    if (Array.isArray(record.children)) {
+      collectInline(record.children);
+    }
+
+    if (Array.isArray(record.items)) {
+      for (const item of record.items) {
+        if (item && typeof item === "object" && "children" in item) {
+          collectInline((item as { children?: unknown }).children);
+        }
+      }
+    }
+  }
+
+  return [...ids];
+}
+
 /**
  * Pagination cursor for the public published Post feed.
  *
@@ -279,6 +337,61 @@ class PostQueryService {
   }
 
   /**
+   * Batch-load mentioned user identities referenced inside contentDocument
+   * across a set of Posts (one PK lookup query per page, zero N+1).
+   */
+  private async getMentionsByPosts(
+    items: { id: string; contentDocument: unknown }[],
+  ): Promise<PostMentionLookup> {
+    const mentionsByPostId: PostMentionLookup = new Map();
+    if (items.length === 0) {
+      return mentionsByPostId;
+    }
+
+    const idsByPost = new Map<string, string[]>();
+    const allUserIds = new Set<string>();
+
+    for (const item of items) {
+      const userIds = extractMentionUserIds(item.contentDocument);
+      if (userIds.length > 0) {
+        idsByPost.set(item.id, userIds);
+        for (const id of userIds) {
+          allUserIds.add(id);
+        }
+      }
+    }
+
+    if (allUserIds.size === 0) {
+      return mentionsByPostId;
+    }
+
+    const rows = await db
+      .select({
+        id: users.id,
+        username: users.username,
+        fullname: users.fullname,
+        profileImageUrl: users.profileImageUrl,
+      })
+      .from(users)
+      .where(inArray(users.id, [...allUserIds]));
+
+    const userById = new Map(rows.map((row) => [row.id, row]));
+
+    for (const [postId, userIds] of idsByPost.entries()) {
+      const hydrated: HydratedMention[] = [];
+      for (const id of userIds) {
+        const user = userById.get(id);
+        if (user) {
+          hydrated.push(user);
+        }
+      }
+      mentionsByPostId.set(postId, hydrated);
+    }
+
+    return mentionsByPostId;
+  }
+
+  /**
    * Fetch one Post by UUID.
    *
    * Visibility rules:
@@ -345,19 +458,28 @@ class PostQueryService {
 
     // Fetch attachments and requester interaction state in parallel only after
     // confirming visibility.
-    const [mediaByPostId, reactionsByPostId, savedPostIds, followedAuthorIds] =
-      await Promise.all([
-        this.getMediaByPostIds([postId]),
-        this.getReactionsByPostIds([postId], requesterId),
-        this.getSavedPostIds([postId], requesterId),
-        this.getFollowedAuthorIds([row.post.authorId], requesterId),
-      ]);
+    const [
+      mediaByPostId,
+      reactionsByPostId,
+      savedPostIds,
+      followedAuthorIds,
+      mentionsByPostId,
+    ] = await Promise.all([
+      this.getMediaByPostIds([postId]),
+      this.getReactionsByPostIds([postId], requesterId),
+      this.getSavedPostIds([postId], requesterId),
+      this.getFollowedAuthorIds([row.post.authorId], requesterId),
+      this.getMentionsByPosts([
+        { id: postId, contentDocument: row.post.contentDocument },
+      ]),
+    ]);
 
     const myReaction = reactionsByPostId.get(postId) ?? null;
 
     return {
       ...row.post,
       media: mediaByPostId.get(postId) ?? [],
+      mentions: mentionsByPostId.get(postId) ?? [],
       myReaction,
       isLikedByMe: myReaction === "like",
       isSavedByMe: savedPostIds.has(postId),
@@ -479,13 +601,19 @@ class PostQueryService {
     const authorIds = pageResults.map((post) => post.authorId);
 
     // Batch-load attachments and requester interaction state in parallel.
-    const [mediaByPostId, reactionsByPostId, savedPostIds, followedAuthorIds] =
-      await Promise.all([
-        this.getMediaByPostIds(postIds),
-        this.getReactionsByPostIds(postIds, requesterId),
-        this.getSavedPostIds(postIds, requesterId),
-        this.getFollowedAuthorIds(authorIds, requesterId),
-      ]);
+    const [
+      mediaByPostId,
+      reactionsByPostId,
+      savedPostIds,
+      followedAuthorIds,
+      mentionsByPostId,
+    ] = await Promise.all([
+      this.getMediaByPostIds(postIds),
+      this.getReactionsByPostIds(postIds, requesterId),
+      this.getSavedPostIds(postIds, requesterId),
+      this.getFollowedAuthorIds(authorIds, requesterId),
+      this.getMentionsByPosts(pageResults),
+    ]);
 
     let nextCursor: string | null = null;
 
@@ -514,6 +642,7 @@ class PostQueryService {
       return {
         ...post,
         media: mediaByPostId.get(post.id) ?? [],
+        mentions: mentionsByPostId.get(post.id) ?? [],
         myReaction,
         isLikedByMe: myReaction === "like",
         isSavedByMe: savedPostIds.has(post.id),
@@ -619,11 +748,13 @@ class PostQueryService {
     const pageResults = result.slice(0, limit);
     const postIds = pageResults.map((post) => post.id);
 
-    const [mediaByPostId, reactionsByPostId, savedPostIds] = await Promise.all([
-      this.getMediaByPostIds(postIds),
-      this.getReactionsByPostIds(postIds, authorId),
-      this.getSavedPostIds(postIds, authorId),
-    ]);
+    const [mediaByPostId, reactionsByPostId, savedPostIds, mentionsByPostId] =
+      await Promise.all([
+        this.getMediaByPostIds(postIds),
+        this.getReactionsByPostIds(postIds, authorId),
+        this.getSavedPostIds(postIds, authorId),
+        this.getMentionsByPosts(pageResults),
+      ]);
 
     let nextCursor: string | null = null;
 
@@ -652,6 +783,7 @@ class PostQueryService {
       return {
         ...post,
         media: mediaByPostId.get(post.id) ?? [],
+        mentions: mentionsByPostId.get(post.id) ?? [],
         myReaction,
         isLikedByMe: myReaction === "like",
         isSavedByMe: savedPostIds.has(post.id),
