@@ -39,6 +39,64 @@ export interface PopularTag {
 type ArticleReactionLookup = Map<string, ArticleReactionType>;
 type StringIdSet = Set<string>;
 
+export interface HydratedMention {
+  id: string;
+  username: string;
+  fullname: (typeof users.$inferSelect)["fullname"];
+  profileImageUrl: (typeof users.$inferSelect)["profileImageUrl"];
+}
+
+type ArticleMentionLookup = Map<string, HydratedMention[]>;
+
+function extractMentionUserIds(doc: unknown): string[] {
+  if (!doc || typeof doc !== "object" || !("blocks" in doc)) {
+    return [];
+  }
+
+  const blocks = (doc as { blocks?: unknown }).blocks;
+  if (!Array.isArray(blocks)) {
+    return [];
+  }
+
+  const ids = new Set<string>();
+
+  const collectInline = (nodes: unknown) => {
+    if (!Array.isArray(nodes)) return;
+    for (const node of nodes) {
+      if (
+        node &&
+        typeof node === "object" &&
+        (node as { type?: unknown }).type === "mention" &&
+        typeof (node as { userId?: unknown }).userId === "string"
+      ) {
+        const userId = (node as { userId: string }).userId.trim();
+        if (UUID_REGEX.test(userId)) {
+          ids.add(userId);
+        }
+      }
+    }
+  };
+
+  for (const block of blocks) {
+    if (!block || typeof block !== "object") continue;
+    const record = block as { children?: unknown; items?: unknown };
+
+    if (Array.isArray(record.children)) {
+      collectInline(record.children);
+    }
+
+    if (Array.isArray(record.items)) {
+      for (const item of record.items) {
+        if (item && typeof item === "object" && "children" in item) {
+          collectInline((item as { children?: unknown }).children);
+        }
+      }
+    }
+  }
+
+  return [...ids];
+}
+
 /**
  * Cursor used for public Article feed pagination.
  *
@@ -251,6 +309,61 @@ class ArticleQueryService {
   }
 
   /**
+   * Batch-load mentioned user identities referenced inside contentDocument
+   * across a set of Posts (one PK lookup query per page, zero N+1).
+   */
+  private async getMentionsByArticles(
+    items: { id: string; contentDocument: unknown }[],
+  ): Promise<ArticleMentionLookup> {
+    const mentionsByPostId: ArticleMentionLookup = new Map();
+    if (items.length === 0) {
+      return mentionsByPostId;
+    }
+
+    const idsByPost = new Map<string, string[]>();
+    const allUserIds = new Set<string>();
+
+    for (const item of items) {
+      const userIds = extractMentionUserIds(item.contentDocument);
+      if (userIds.length > 0) {
+        idsByPost.set(item.id, userIds);
+        for (const id of userIds) {
+          allUserIds.add(id);
+        }
+      }
+    }
+
+    if (allUserIds.size === 0) {
+      return mentionsByPostId;
+    }
+
+    const rows = await db
+      .select({
+        id: users.id,
+        username: users.username,
+        fullname: users.fullname,
+        profileImageUrl: users.profileImageUrl,
+      })
+      .from(users)
+      .where(inArray(users.id, [...allUserIds]));
+
+    const userById = new Map(rows.map((row) => [row.id, row]));
+
+    for (const [postId, userIds] of idsByPost.entries()) {
+      const hydrated: HydratedMention[] = [];
+      for (const id of userIds) {
+        const user = userById.get(id);
+        if (user) {
+          hydrated.push(user);
+        }
+      }
+      mentionsByPostId.set(postId, hydrated);
+    }
+
+    return mentionsByPostId;
+  }
+
+  /**
    * Retrieve one Article using a database condition.
    *
    * Shared by ID-based and slug-based lookups.
@@ -322,12 +435,19 @@ class ArticleQueryService {
     }
 
     // Fetch requester interaction state in parallel only after confirming visibility.
-    const [reactionsByArticleId, savedArticleIds, followedAuthorIds] =
-      await Promise.all([
-        this.getReactionsByArticleIds([row.article.id], requesterId),
-        this.getSavedArticleIds([row.article.id], requesterId),
-        this.getFollowedAuthorIds([row.article.authorId], requesterId),
-      ]);
+    const [
+      reactionsByArticleId,
+      savedArticleIds,
+      followedAuthorIds,
+      mentionsByArticleId,
+    ] = await Promise.all([
+      this.getReactionsByArticleIds([row.article.id], requesterId),
+      this.getSavedArticleIds([row.article.id], requesterId),
+      this.getFollowedAuthorIds([row.article.authorId], requesterId),
+      this.getMentionsByArticles([
+        { id: row.article.id, contentDocument: row.article.contentDocument },
+      ]),
+    ]);
 
     const { coverImageUrl, coverImageAltText, coverImageCredit, ...article } =
       row.article;
@@ -346,6 +466,7 @@ class ArticleQueryService {
     return {
       ...article,
       coverImage,
+      mentions: mentionsByArticleId.get(article.id) ?? [],
       myReaction,
       isLikedByMe: myReaction === "like",
       isSavedByMe: savedArticleIds.has(article.id),
@@ -497,12 +618,17 @@ class ArticleQueryService {
     const articleIds = pageResults.map((article) => article.id);
     const authorIds = pageResults.map((article) => article.authorId);
 
-    const [reactionsByArticleId, savedArticleIds, followedAuthorIds] =
-      await Promise.all([
-        this.getReactionsByArticleIds(articleIds, requesterId),
-        this.getSavedArticleIds(articleIds, requesterId),
-        this.getFollowedAuthorIds(authorIds, requesterId),
-      ]);
+    const [
+      reactionsByArticleId,
+      savedArticleIds,
+      followedAuthorIds,
+      mentionsByArticleId,
+    ] = await Promise.all([
+      this.getReactionsByArticleIds(articleIds, requesterId),
+      this.getSavedArticleIds(articleIds, requesterId),
+      this.getFollowedAuthorIds(authorIds, requesterId),
+      this.getMentionsByArticles(pageResults),
+    ]);
 
     let nextCursor: string | null = null;
 
@@ -542,6 +668,7 @@ class ArticleQueryService {
             }
           : null,
 
+        mentions: mentionsByArticleId.get(article.id) ?? [],
         myReaction,
         isLikedByMe: myReaction === "like",
         isSavedByMe: savedArticleIds.has(article.id),
@@ -655,10 +782,12 @@ class ArticleQueryService {
     const pageResults = result.slice(0, limit);
     const articleIds = pageResults.map((article) => article.id);
 
-    const [reactionsByArticleId, savedArticleIds] = await Promise.all([
-      this.getReactionsByArticleIds(articleIds, authorId),
-      this.getSavedArticleIds(articleIds, authorId),
-    ]);
+    const [reactionsByArticleId, savedArticleIds, mentionsByArticleId] =
+      await Promise.all([
+        this.getReactionsByArticleIds(articleIds, authorId),
+        this.getSavedArticleIds(articleIds, authorId),
+        this.getMentionsByArticles(pageResults),
+      ]);
 
     let nextCursor: string | null = null;
 
@@ -698,6 +827,7 @@ class ArticleQueryService {
             }
           : null,
 
+        mentions: mentionsByArticleId.get(article.id) ?? [],
         myReaction,
         isLikedByMe: myReaction === "like",
         isSavedByMe: savedArticleIds.has(article.id),
