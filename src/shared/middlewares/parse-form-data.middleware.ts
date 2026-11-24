@@ -22,6 +22,7 @@ export const parseFormDataJson = (
   const body = req.body as Record<string, unknown>;
 
   const jsonFields = [
+    "contentDocument",
     "tags",
     "codeSnippets",
     "existingMedia",
