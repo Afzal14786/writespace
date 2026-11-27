@@ -232,6 +232,12 @@ _Phase 2 Batch 3 — all files Added; no modifications(except those files who ar
   - **`src/modules/interactions/interactions.controllers.ts`**: Added `getFollowers` and `getFollowing` Express handlers supporting `limit`, `cursor`, and optional `req.user?.id`.
   - **`src/modules/interactions/interactions.routes.ts`**: Registered `GET /api/v1/interactions/users/:userId/followers` and `GET /api/v1/interactions/users/:userId/following` using `optionalAuthenticate`.
 
+## [Unreleased]
+
+### Fixed
+
+- **Saved Content Reaction Hydration (`src/modules/interactions/repositories/save.repository.ts`):** Batch-loaded the requesting user's rows from `content_reactions` in parallel with `post_media` inside `getSavedContent()` and attached `myReaction` (`ReactionType | null`) and `isLikedByMe` (`boolean`) to hydrated saved posts and articles[cite: 9, 28].
+
 ## Related
 
 - [Writespace Engineering Documentation](README.md)
