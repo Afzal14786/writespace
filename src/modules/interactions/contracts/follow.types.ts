@@ -13,3 +13,23 @@ export interface FollowResult {
   followingId: string;
   isFollowing: boolean;
 }
+
+export interface FollowCursor {
+  createdAt: string;
+  id: string;
+}
+
+export interface FollowUserListItem {
+  id: string;
+  username: string;
+  fullname: string;
+  headline: string | null;
+  profileImageUrl: string | null;
+  followedAt: Date;
+  isFollowingByMe: boolean;
+}
+
+export interface FollowListPageResult {
+  users: FollowUserListItem[];
+  nextCursor: string | null;
+}
