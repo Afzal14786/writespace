@@ -220,6 +220,18 @@ _Phase 2 Batch 3 — all files Added; no modifications(except those files who ar
   - Updated `googleCallback` and `githubCallback` to catch authentication errors instead of forwarding raw JSON error responses and stack traces to the browser.
   - Added structured failure reason mapping (`account_exists`, `verified_email_required`, `account_restricted`, `oauth_failed`) and warning logs, redirecting users cleanly to `${CLIENT_URL}/auth/failed?reason=<reason>&provider=<provider>`.
 
+## [Unreleased] - 2026-11-28
+
+### Added
+
+- **Paginated Followers & Following Endpoints (`interactions` module)**
+  - **`src/modules/interactions/contracts/follow.types.ts`**: Added `FollowCursor`, `FollowUserListItem`, and `FollowListPageResult` contracts for cursor-paginated follow lists.
+  - **`src/modules/interactions/repositories/follow.repository.ts`**: Added `getFollowers()`, `getFollowing()`, and batch `resolveFollowingIds()` helper to query active users ordered by `follows.createdAt DESC, users.id DESC` and hydrate `isFollowingByMe` in a single query.
+  - **`src/modules/interactions/services/follow.service.ts`**: Added `getFollowers()` and `getFollowing()` with target-user existence checks, limit validation (`1–50`, default `20`), and base64url cursor encoding/validation.
+  - **`src/modules/interactions/interactions.service.ts`**: Exposed `getFollowers()` and `getFollowing()` facade methods delegating to `followService`.
+  - **`src/modules/interactions/interactions.controllers.ts`**: Added `getFollowers` and `getFollowing` Express handlers supporting `limit`, `cursor`, and optional `req.user?.id`.
+  - **`src/modules/interactions/interactions.routes.ts`**: Registered `GET /api/v1/interactions/users/:userId/followers` and `GET /api/v1/interactions/users/:userId/following` using `optionalAuthenticate`.
+
 ## Related
 
 - [Writespace Engineering Documentation](README.md)
