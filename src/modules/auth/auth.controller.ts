@@ -12,6 +12,7 @@ import {
   ResetPasswordInput,
 } from "./dtos/password-reset.dto";
 import env from "@config/env";
+import logger from "@config/logger";
 
 // Cookie Config (HttpOnly)
 const isProd = process.env.NODE_ENV === "production";
@@ -99,6 +100,47 @@ function getAuthSessionContext(req: Request): AuthSessionContext {
     userAgentSummary: req.get("user-agent") || undefined,
     ipAddress: req.ip || req.socket.remoteAddress || undefined,
   };
+}
+
+type OAuthProviderName = "google" | "github";
+
+function resolveOAuthFailureReason(error: unknown): string {
+  if (error instanceof AppError) {
+    const message = error.message.toLowerCase();
+
+    if (
+      error.statusCode === HTTP_STATUS.CONFLICT ||
+      message.includes("already exists") ||
+      message.includes("existing authentication method")
+    ) {
+      return "account_exists";
+    }
+
+    if (message.includes("verified email")) {
+      return "verified_email_required";
+    }
+
+    if (
+      error.statusCode === HTTP_STATUS.FORBIDDEN &&
+      (message.includes("suspend") ||
+        message.includes("deactivat") ||
+        message.includes("disabled") ||
+        message.includes("locked"))
+    ) {
+      return "account_restricted";
+    }
+  }
+
+  return "oauth_failed";
+}
+
+function redirectToOAuthFailure(
+  res: Response,
+  provider: OAuthProviderName,
+  reason: string,
+): void {
+  const params = new URLSearchParams({ reason, provider });
+  res.redirect(`${env.CLIENT_URL}/auth/failed?${params.toString()}`);
 }
 
 export class AuthController {
@@ -342,21 +384,19 @@ export class AuthController {
     }
   }
 
-  public async googleCallback(req: Request, res: Response, next: NextFunction) {
+  public async googleCallback(req: Request, res: Response) {
     try {
       const driverUser = req.user;
 
       if (!driverUser) {
-        res.redirect(`${env.CLIENT_URL}/auth/failed`);
+        redirectToOAuthFailure(res, "google", "oauth_failed");
         return;
       }
 
       const email = getVerifiedOAuthEmail(driverUser.emails);
 
       if (!email) {
-        res.redirect(
-          `${env.CLIENT_URL}/auth/failed?reason=verified_email_required`,
-        );
+        redirectToOAuthFailure(res, "google", "verified_email_required");
         return;
       }
 
@@ -386,25 +426,30 @@ export class AuthController {
 
       res.redirect(`${env.CLIENT_URL}/auth/success`);
     } catch (error) {
-      next(error);
+      const reason = resolveOAuthFailureReason(error);
+
+      logger.warn("Google OAuth callback failed", {
+        reason,
+        error: error instanceof Error ? error.message : String(error),
+      });
+
+      redirectToOAuthFailure(res, "google", reason);
     }
   }
 
-  public async githubCallback(req: Request, res: Response, next: NextFunction) {
+  public async githubCallback(req: Request, res: Response) {
     try {
       const driverUser = req.user;
 
       if (!driverUser) {
-        res.redirect(`${env.CLIENT_URL}/auth/failed`);
+        redirectToOAuthFailure(res, "github", "oauth_failed");
         return;
       }
 
       const email = getVerifiedOAuthEmail(driverUser.emails);
 
       if (!email) {
-        res.redirect(
-          `${env.CLIENT_URL}/auth/failed?reason=verified_email_required`,
-        );
+        redirectToOAuthFailure(res, "github", "verified_email_required");
         return;
       }
 
@@ -435,7 +480,14 @@ export class AuthController {
 
       res.redirect(`${env.CLIENT_URL}/auth/success`);
     } catch (error) {
-      next(error);
+      const reason = resolveOAuthFailureReason(error);
+
+      logger.warn("GitHub OAuth callback failed", {
+        reason,
+        error: error instanceof Error ? error.message : String(error),
+      });
+
+      redirectToOAuthFailure(res, "github", reason);
     }
   }
 }
