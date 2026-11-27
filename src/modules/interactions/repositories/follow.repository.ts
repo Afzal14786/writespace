@@ -1,7 +1,8 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { db, type DatabaseTransaction } from "../../../db";
-import { follows, users } from "../../../db/schema";
+import { follows, users } from "@db/schema";
+import type { FollowCursor } from "../contracts/follow.types";
 
 export class FollowRepository {
   /**
@@ -328,6 +329,147 @@ export class FollowRepository {
       .limit(1);
 
     return result.length > 0;
+  }
+
+  private async resolveFollowingIds(
+    requesterId: string | undefined,
+    targetIds: string[],
+  ): Promise<Set<string>> {
+    const followingSet = new Set<string>();
+
+    if (!requesterId || targetIds.length === 0) {
+      return followingSet;
+    }
+
+    const existing = await db
+      .select({ followingId: follows.followingId })
+      .from(follows)
+      .where(
+        and(
+          eq(follows.followerId, requesterId),
+          inArray(follows.followingId, targetIds),
+        ),
+      );
+
+    for (const row of existing) {
+      followingSet.add(row.followingId);
+    }
+
+    return followingSet;
+  }
+
+  /**
+   * Retrieves active users who follow the specified account, ordered by
+   * most recent follow first using keyset cursor pagination.
+   */
+  async getFollowers(
+    targetUserId: string,
+    limit: number,
+    cursor?: FollowCursor,
+    requesterId?: string,
+  ) {
+    const conditions = [
+      eq(follows.followingId, targetUserId),
+      eq(users.status, "active"),
+    ];
+
+    if (cursor) {
+      conditions.push(sql`(
+        ${follows.createdAt} < ${cursor.createdAt}::timestamptz
+        OR (
+          ${follows.createdAt} = ${cursor.createdAt}::timestamptz
+          AND ${users.id} < ${cursor.id}::uuid
+        )
+      )`);
+    }
+
+    const rows = await db
+      .select({
+        id: users.id,
+        username: users.username,
+        fullname: users.fullname,
+        headline: users.headline,
+        profileImageUrl: users.profileImageUrl,
+        followedAt: follows.createdAt,
+        cursorCreatedAt: sql<string>`
+          to_char(
+            ${follows.createdAt} AT TIME ZONE 'UTC',
+            'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'
+          )
+        `,
+      })
+      .from(follows)
+      .innerJoin(users, eq(follows.followerId, users.id))
+      .where(and(...conditions))
+      .orderBy(desc(follows.createdAt), desc(users.id))
+      .limit(limit);
+
+    const followingSet = await this.resolveFollowingIds(
+      requesterId,
+      rows.map((row) => row.id),
+    );
+
+    return rows.map((row) => ({
+      ...row,
+      isFollowingByMe: followingSet.has(row.id),
+    }));
+  }
+
+  /**
+   * Retrieves active users that the specified account follows, ordered by
+   * most recent follow first using keyset cursor pagination.
+   */
+  async getFollowing(
+    targetUserId: string,
+    limit: number,
+    cursor?: FollowCursor,
+    requesterId?: string,
+  ) {
+    const conditions = [
+      eq(follows.followerId, targetUserId),
+      eq(users.status, "active"),
+    ];
+
+    if (cursor) {
+      conditions.push(sql`(
+        ${follows.createdAt} < ${cursor.createdAt}::timestamptz
+        OR (
+          ${follows.createdAt} = ${cursor.createdAt}::timestamptz
+          AND ${users.id} < ${cursor.id}::uuid
+        )
+      )`);
+    }
+
+    const rows = await db
+      .select({
+        id: users.id,
+        username: users.username,
+        fullname: users.fullname,
+        headline: users.headline,
+        profileImageUrl: users.profileImageUrl,
+        followedAt: follows.createdAt,
+        cursorCreatedAt: sql<string>`
+          to_char(
+            ${follows.createdAt} AT TIME ZONE 'UTC',
+            'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'
+          )
+        `,
+      })
+      .from(follows)
+      .innerJoin(users, eq(follows.followingId, users.id))
+      .where(and(...conditions))
+      .orderBy(desc(follows.createdAt), desc(users.id))
+      .limit(limit);
+
+    const followingSet = await this.resolveFollowingIds(
+      requesterId,
+      rows.map((row) => row.id),
+    );
+
+    return rows.map((row) => ({
+      ...row,
+      isFollowingByMe: followingSet.has(row.id),
+    }));
   }
 }
 

@@ -483,6 +483,68 @@ class InteractionsController {
     }
   };
 
+  public getFollowers = async (
+    req: AuthRequest<
+      unknown,
+      { cursor?: string; limit?: string },
+      { userId: string }
+    >,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    try {
+      const limit =
+        req.query.limit === undefined ? 20 : Number(req.query.limit);
+
+      const data = await interactionsService.getFollowers(
+        req.params.userId,
+        limit,
+        req.query.cursor,
+        req.user?.id,
+      );
+
+      new ApiResponse(
+        res,
+        HTTP_STATUS.OK,
+        "Followers fetched successfully",
+        data,
+      ).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
+  public getFollowing = async (
+    req: AuthRequest<
+      unknown,
+      { cursor?: string; limit?: string },
+      { userId: string }
+    >,
+    res: Response,
+    next: NextFunction,
+  ) => {
+    try {
+      const limit =
+        req.query.limit === undefined ? 20 : Number(req.query.limit);
+
+      const data = await interactionsService.getFollowing(
+        req.params.userId,
+        limit,
+        req.query.cursor,
+        req.user?.id,
+      );
+
+      new ApiResponse(
+        res,
+        HTTP_STATUS.OK,
+        "Following fetched successfully",
+        data,
+      ).send();
+    } catch (error) {
+      next(error);
+    }
+  };
+
   // Saves
 
   /**
