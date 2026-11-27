@@ -254,6 +254,22 @@ async function startServer(): Promise<void> {
       );
     }
 
+    /*
+     * Start the scheduled content publisher after notification pipelines.
+     *
+     * Unshifting places it ahead of the outbox dispatcher during shutdown
+     * so no new mention events are written while the dispatcher is stopping.
+     */
+    const { scheduledContentPublisherWorker } =
+      await import("./shared/workers/scheduled-content-publisher.worker");
+
+    workers.unshift({
+      name: "Scheduled content publisher",
+      close: () => scheduledContentPublisherWorker.close(),
+    });
+
+    scheduledContentPublisherWorker.start();
+
     // Start the HTTP server.
     server.listen(env.PORT, "0.0.0.0", () => {
       logger.info(`Server is running on port ${env.PORT}`);

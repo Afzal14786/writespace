@@ -196,6 +196,30 @@ _Phase 2 Batch 3 — all files Added; no modifications(except those files who ar
 - **Bot Interceptor (`src/shared/middlewares/bot-interceptor.middleware.ts`):** Removed the overly broad `mozilla/5.0 (x11; ubuntu; linux` match from `isBot` so standard Ubuntu desktop browsers are no longer served raw Open Graph HTML.
 - **Docs Updated:** `api/endpoints/users.md`, `modules/media.md`.
 
+## [Unreleased] - 2026-11-27
+
+### Added
+
+- **Scheduled Content Publisher Service (`src/shared/workers/scheduled-content-publisher.service.ts`)**
+  - Added `ScheduledContentPublisherService` to atomically claim and publish due scheduled Posts and Articles (`status = 'scheduled'` and `scheduled_at <= NOW()`).
+  - Uses `FOR UPDATE SKIP LOCKED` backed by `content_items_status_scheduled_at_idx` to prevent duplicate publishing across concurrent server instances.
+  - Transitions claimed items to `status = 'published'`, clears `scheduled_at`, sets `publish_date`, increments `version`, and records deferred `mention.created` outbox events within the same transaction when `OUTBOX_PROCESSING_ENABLED` is enabled.
+- **Scheduled Content Publisher Worker (`src/shared/workers/scheduled-content-publisher.worker.ts`)**
+  - Added `ScheduledContentPublisherWorker` polling PostgreSQL every 15 seconds (batch size `50`, with immediate backlog draining when a full batch is processed).
+  - Implements idempotent `start()` and graceful `close()` lifecycle methods aligned with `OutboxDispatcherWorker`.
+
+### Changed
+
+- **Server Bootstrap & Graceful Shutdown (`src/server.ts`)**
+  - Registered and started `scheduledContentPublisherWorker` unconditionally during server startup so scheduled content publishes regardless of outbox pipeline configuration.
+  - Prepended the worker to the graceful shutdown sequence so it stops before `outboxDispatcherWorker` and PostgreSQL pool teardown.
+
+### Fixed
+
+- **OAuth Callback Error Handling (`src/modules/auth/auth.controller.ts`)**
+  - Updated `googleCallback` and `githubCallback` to catch authentication errors instead of forwarding raw JSON error responses and stack traces to the browser.
+  - Added structured failure reason mapping (`account_exists`, `verified_email_required`, `account_restricted`, `oauth_failed`) and warning logs, redirecting users cleanly to `${CLIENT_URL}/auth/failed?reason=<reason>&provider=<provider>`.
+
 ## Related
 
 - [Writespace Engineering Documentation](README.md)
