@@ -145,6 +145,18 @@ router.post(
   interactionsController.followUser as RequestHandler,
 );
 
+router.get(
+  "/users/:userId/followers",
+  optionalAuthenticate as RequestHandler,
+  interactionsController.getFollowers as RequestHandler,
+);
+
+router.get(
+  "/users/:userId/following",
+  optionalAuthenticate as RequestHandler,
+  interactionsController.getFollowing as RequestHandler,
+);
+
 router.delete(
   "/users/:userId/follow",
   authenticate as RequestHandler,
