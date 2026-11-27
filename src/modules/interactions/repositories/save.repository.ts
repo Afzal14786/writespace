@@ -6,6 +6,7 @@ import {
   articles,
   contentItems,
   contentSaves,
+  contentReactions,
   postMedia,
   posts,
   users,
@@ -299,24 +300,49 @@ export class SaveRepository {
       .limit(limit);
 
     // Batch-load ordered post_media attachments for any saved Posts on this page.
+    const savedContentItemIds = rows.map((row) => row.contentItemId);
     const savedPostIds = rows
       .filter((row) => row.contentType === "post")
       .map((row) => row.contentItemId);
 
     const mediaByPostId: PostMediaLookup = new Map();
+    const reactionByItemId = new Map<
+      string,
+      (typeof contentReactions.$inferSelect)["reactionType"]
+    >();
 
-    if (savedPostIds.length > 0) {
-      const mediaRecords = await db
-        .select()
-        .from(postMedia)
-        .where(inArray(postMedia.postId, savedPostIds))
-        .orderBy(asc(postMedia.postId), asc(postMedia.position));
+    const [mediaRecords, reactionRecords] = await Promise.all([
+      savedPostIds.length > 0
+        ? db
+            .select()
+            .from(postMedia)
+            .where(inArray(postMedia.postId, savedPostIds))
+            .orderBy(asc(postMedia.postId), asc(postMedia.position))
+        : Promise.resolve([]),
+      savedContentItemIds.length > 0
+        ? db
+            .select({
+              contentItemId: contentReactions.contentItemId,
+              reactionType: contentReactions.reactionType,
+            })
+            .from(contentReactions)
+            .where(
+              and(
+                eq(contentReactions.userId, userId),
+                inArray(contentReactions.contentItemId, savedContentItemIds),
+              ),
+            )
+        : Promise.resolve([]),
+    ]);
 
-      for (const media of mediaRecords) {
-        const existing = mediaByPostId.get(media.postId) ?? [];
-        existing.push(media);
-        mediaByPostId.set(media.postId, existing);
-      }
+    for (const media of mediaRecords) {
+      const existing = mediaByPostId.get(media.postId) ?? [];
+      existing.push(media);
+      mediaByPostId.set(media.postId, existing);
+    }
+
+    for (const reaction of reactionRecords) {
+      reactionByItemId.set(reaction.contentItemId, reaction.reactionType);
     }
 
     return rows.map((row) => {
@@ -326,6 +352,8 @@ export class SaveRepository {
         fullname: row.authorFullname,
         profileImageUrl: row.authorProfileImageUrl,
       };
+
+      const myReaction = reactionByItemId.get(row.contentItemId) ?? null;
 
       const base = {
         contentItemId: row.contentItemId,
@@ -337,6 +365,8 @@ export class SaveRepository {
         reactionCount: row.reactionCount,
         commentCount: row.commentCount,
         shareCount: row.shareCount,
+        myReaction,
+        isLikedByMe: myReaction === "like",
         isSavedByMe: true,
         author,
       };
