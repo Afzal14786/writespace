@@ -1,39 +1,41 @@
-import { baseEmailLayout, escapeHtml } from "./layout";
+import {
+  EMAIL_THEME,
+  baseEmailLayout,
+  emailCallout,
+  emailKicker,
+  escapeHtml,
+} from "./layout";
 
 export const otpVerifyTemplate = (data: { email: string; otp: string }) => {
-  const email = escapeHtml(data.email.trim());
-  const otp = escapeHtml(data.otp.trim());
+  const rawEmail = data.email.trim();
+  const rawOtp = data.otp.trim();
+  const email = escapeHtml(rawEmail);
+  const otp = escapeHtml(rawOtp);
 
   const htmlContent = `
-    <p style="
-      margin: 0 0 12px;
-      color: #897AF0;
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 1.5px;
-      text-transform: uppercase;
-    ">
-      Account verification
-    </p>
+    ${emailKicker("Account verification", "accent")}
 
     <h1 style="
-      margin: 0 0 18px;
-      color: #191638;
-      font-family: Georgia, 'Times New Roman', serif;
-      font-size: 27px;
-      line-height: 1.3;
+      margin: 0 0 14px;
+      color: ${EMAIL_THEME.ink};
+      font-family: ${EMAIL_THEME.fontSans};
+      font-size: 24px;
+      font-weight: 600;
+      line-height: 1.25;
+      letter-spacing: -0.03em;
     ">
-      Verify your email address.
+      Verify your email address
     </h1>
 
-    <p style="margin: 0 0 10px; color: #4E4A61;">
-      Use the verification code below to confirm your Writespace account.
+    <p style="margin: 0 0 8px; color: ${EMAIL_THEME.secondary};">
+      Enter the verification code below to confirm your Writespace account.
     </p>
 
     <p style="
       margin: 0 0 24px;
-      color: #928C86;
-      font-size: 13px;
+      color: ${EMAIL_THEME.subtle};
+      font-family: ${EMAIL_THEME.fontMono};
+      font-size: 12px;
     ">
       ${email}
     </p>
@@ -44,25 +46,26 @@ export const otpVerifyTemplate = (data: { email: string; otp: string }) => {
       cellpadding="0"
       cellspacing="0"
       border="0"
-      style="margin: 0 0 24px;"
+      style="margin: 0 0 8px;"
     >
       <tr>
         <td
           align="center"
-          bgcolor="#F8F6F1"
+          bgcolor="${EMAIL_THEME.surfaceMuted}"
           style="
-            padding: 22px 12px;
-            background-color: #F8F6F1;
-            border: 1px dashed #897AF0;
-            border-radius: 8px;
+            padding: 24px 16px;
+            background-color: ${EMAIL_THEME.surfaceMuted};
+            border: 1px solid ${EMAIL_THEME.borderStrong};
+            border-radius: 10px;
           "
         >
           <span style="
-            color: #191638;
-            font-family: Arial, Helvetica, sans-serif;
+            color: ${EMAIL_THEME.ink};
+            font-family: ${EMAIL_THEME.fontMono};
             font-size: 32px;
             font-weight: 700;
-            letter-spacing: 8px;
+            letter-spacing: 10px;
+            line-height: 1.2;
           ">
             ${otp}
           </span>
@@ -70,33 +73,32 @@ export const otpVerifyTemplate = (data: { email: string; otp: string }) => {
       </tr>
     </table>
 
-    <p style="
-      margin: 0;
-      color: #928C86;
-      font-size: 13px;
-      line-height: 1.7;
-    ">
-      This code expires in 10 minutes. If you didn't request this,
-      you can safely ignore this email.
-    </p>
+    ${emailCallout(
+      `This code expires in <strong style="color: ${EMAIL_THEME.ink};">10 minutes</strong>. Never share this code with anyone—if you didn't request verification, you can safely ignore this email.`,
+      "neutral",
+    )}
   `;
 
   const textContent = [
-    "Verify your email address.",
+    "Verify your email address",
     "",
-    "Use the verification code below to confirm your Writespace account.",
-    email,
+    "Enter the verification code below to confirm your Writespace account.",
+    rawEmail,
     "",
-    `Verification Code: ${data.otp}`,
+    `Verification Code: ${rawOtp}`,
     "",
     "This code expires in 10 minutes.",
     "If you didn't request this, you can safely ignore this email.",
     "",
-    "Ideas Beyond the Scroll",
+    "Writespace — Ideas Beyond the Scroll",
   ].join("\n");
 
   return {
-    html: baseEmailLayout(htmlContent, "Verify Your Writespace Account"),
+    html: baseEmailLayout(
+      htmlContent,
+      "Verify Your Writespace Account",
+      `Your Writespace verification code is ${rawOtp} (expires in 10 minutes).`,
+    ),
     text: textContent,
   };
 };
