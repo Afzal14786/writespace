@@ -238,6 +238,33 @@ _Phase 2 Batch 3 — all files Added; no modifications(except those files who ar
 
 - **Saved Content Reaction Hydration (`src/modules/interactions/repositories/save.repository.ts`):** Batch-loaded the requesting user's rows from `content_reactions` in parallel with `post_media` inside `getSavedContent()` and attached `myReaction` (`ReactionType | null`) and `isLikedByMe` (`boolean`) to hydrated saved posts and articles[cite: 9, 28].
 
+## [Unreleased] - 2026-11-28
+
+### Added
+
+- **Official Brand Asset Kit (`brand/logos/`):**
+  - Added the complete Writespace logo, emblem, app icon, and favicon asset set (`app-icon-512.png`, `writespace-app-icon.svg`, `favicon-32.png`, `apple-touch-icon.png`, high-resolution `1024px` PNG exports, and light/dark/monochrome SVG emblems) for consistent branding across web, mobile, and email channels.
+- **Batch Notification Target & Comment Snippet Hydration (`notification.repository.ts`, `notification-inbox.service.ts`):**
+  - Added `findCommentSummariesByIds()` and `findContentTargetSummariesByIds()` batch lookup queries to load visible comment content, content subtype (`post` vs `article`), and article metadata (`slug`, `title`) with zero N+1 queries.
+  - Added `hydrateNotificationTargets()` and `buildCommentPreview()` (markdown-stripped, single-line normalized, truncated to 120 characters) to attach a structured `target` object (`contentItemId`, `contentType`, `articleSlug`, `articleTitle`, `commentId`, `commentPreview`) to every item returned by `GET /api/v1/notifications` and `GET /api/v1/notifications/:notificationId`.
+  - Automatically enriched realtime Socket.IO events (`notification.created` and `notification.updated`) since `NotificationRealtimeHandler` reuses `notificationInboxService.getNotification()`.
+- **Email Layout Primitives (`src/modules/notification/templates/layout.ts`):**
+  - Added `EMAIL_THEME` design tokens aligned with the dark-first Writespace web interface (`#09090B` canvas, `#111113` card surface, `#18181B` callout surface, `#27272A` hairline borders).
+  - Added reusable `emailKicker()`, `emailCallout()` (`neutral`, `warning`, `danger`), primary/secondary `emailButton()`, hidden inbox preheader support, and dynamic logo URL resolution (`EMAIL_LOGO_URL` → public `CLIENT_URL/brand/app-icon-512.png` → production fallback).
+
+### Changed
+
+- **Instagram-Style Reaction Grouping Across Posts & Articles (`notification-grouping.policy.ts`, `notification-group.repository.ts`, `notification-processor.service.ts`):**
+  - Extended `POST_REACTION_GROUPING_WINDOW_MS` from 5 minutes to 24 hours and unified the deterministic grouping key per content item (`content-reaction:<contentItemId>`) so multiple reactions on the same post or article roll into a single inbox notification instead of creating separate cards.
+  - Enabled reaction grouping for **Articles** in addition to **Posts** inside `buildPostReactionGroupingInput()`.
+  - Added `profileImageUrl` to grouped actor previews (`findGroupActorPreviews()`) to support stacked actor avatars on the frontend.
+  - Updated `appendToExistingGroup()` to refresh `actorUserId`, `createdAt`, `readAt: null`, and merged `presentationData` so newly grouped activity bumps the notification back to the top of the inbox as unread.
+- **Content-Aware Notification Copy (`notification-processor.service.ts`, `notification.repository.ts`):**
+  - Included `contentType` in `findCommentCreatedNotificationContext()` and `findMentionCreatedNotificationContext()`.
+  - Replaced generic `"content"` copy with explicit `"post"` / `"article"` phrasing across `reaction.added`, `comment.created`, and `mention.created` notifications while storing `contentType` in `presentationData`.
+- **Dark-Editorial Email Template Redesign (`src/modules/notification/templates/*`):**
+  - Migrated all 8 transactional, security, and notification templates (`otp-verify.ts`, `welcome.ts`, `login-alert.ts`, `password-reset.ts`, `password-update.ts`, `profile-update.ts`, `security-alert.ts`, `notification-email.ts`) to the redesigned shared layout with monospace metadata/OTP blocks and preheader text while preserving all existing function exports, input types, and template version constants.
+
 ## Related
 
 - [Writespace Engineering Documentation](README.md)
