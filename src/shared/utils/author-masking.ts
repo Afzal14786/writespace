@@ -1,4 +1,5 @@
 export const SUSPENDED_AUTHOR_FULLNAME = "Suspended User";
+export const DELETED_AUTHOR_FULLNAME = "Deleted User";
 
 export interface PublicAuthorBase {
   id: string;
@@ -31,7 +32,10 @@ export function maskPublicAuthor(
   return {
     id: author.id,
     username: "",
-    fullname: SUSPENDED_AUTHOR_FULLNAME,
+    fullname:
+      status === "deleted"
+        ? DELETED_AUTHOR_FULLNAME
+        : SUSPENDED_AUTHOR_FULLNAME,
     profileImageUrl: null,
     isSuspended: true,
   };
