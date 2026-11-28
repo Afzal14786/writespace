@@ -406,6 +406,7 @@ class ArticleQueryService {
           // Shared fields are read from content_items.
           authorId: contentItems.authorId,
           status: contentItems.status,
+          moderationStatus: contentItems.moderationStatus,
           scheduledAt: contentItems.scheduledAt,
           publishDate: contentItems.publishDate,
           viewCount: contentItems.viewCount,
@@ -438,8 +439,12 @@ class ArticleQueryService {
     const isOwner =
       requesterId !== undefined && requesterId === row.article.authorId;
 
-    // Unpublished Articles are visible only to their owner.
-    if (!isOwner && row.article.status !== "published") {
+    // Unpublished or admin-removed Articles are hidden from public viewers.
+    if (
+      !isOwner &&
+      (row.article.status !== "published" ||
+        row.article.moderationStatus !== "visible")
+    ) {
       throw new AppError(HTTP_STATUS.NOT_FOUND, "Article not found");
     }
 
@@ -590,6 +595,7 @@ class ArticleQueryService {
     const conditions: SQL<unknown>[] = [
       eq(contentItems.contentType, "article"),
       eq(contentItems.status, "published"),
+      eq(contentItems.moderationStatus, "visible"),
       isNotNull(contentItems.publishDate),
     ];
 
@@ -887,12 +893,14 @@ class ArticleQueryService {
         INNER JOIN ${contentItems} ON ${contentItems.id} = ${articles.id}
         WHERE ${contentItems.contentType} = 'article'
           AND ${contentItems.status} = 'published'
+          AND ${contentItems.moderationStatus} = 'visible'
         UNION ALL
         SELECT UNNEST(${posts.tags}) AS tag
         FROM ${posts}
         INNER JOIN ${contentItems} ON ${contentItems.id} = ${posts.id}
         WHERE ${contentItems.contentType} = 'post'
           AND ${contentItems.status} = 'published'
+          AND ${contentItems.moderationStatus} = 'visible'
       ) AS all_tags
       WHERE BTRIM(tag) <> ''
       GROUP BY tag
