@@ -695,6 +695,113 @@ Added `src/modules/notification/templates/appeal-decision.ts` using the shared d
 
 ---
 
+# Writespace Backend — Voluntary Account Self-Deletion (feat/user-delete)
+
+- **Branch:** `feat/user-delete`
+- **Scope:** Voluntary account self-deletion (`status = "deleted"`) with universal verification (current password or 6-digit email OTP), session revocation, dark-editorial OTP & confirmation emails, "Deleted User" vs. "Suspended User" dynamic masking, authentication & admin guardrails, and Drizzle migration 0005.
+- **Verification:** `npm run lint` & `npm run build` passing cleanly.
+
+---
+
+## 1. Architectural Overview & Design Separation
+
+Voluntary user account deletion is intentionally separated from administrative suspension (`"suspended"`) and permanent banning (`"banned"`):
+
+- **Distinct Account State (`"deleted"`):** Adds `"deleted"` to `userStatusEnum` so users who close their own account are never conflated with accounts suspended or banned by moderators, and do not get routed into the suspended-account `/appeal` flow.
+- **Operator Lockout Protection:** Accounts with `role === "admin"` cannot self-delete through the user self-service endpoint (403 Forbidden), protecting administrator access.
+- **Universal Verification (Password + OAuth Accounts):** Supports both credentialed accounts (current password check) and OAuth-only or password-optional accounts (6-digit HMAC-SHA256 email OTP stored in `auth_challenges` with `purpose = "account_deletion"` and bounded attempts), alongside explicit username confirmation (`confirmUsername`).
+- **Atomic State & Session Revocation:** Inside a single PostgreSQL transaction with row-level locking (`FOR UPDATE`), any used OTP challenge is marked `consumedAt`, `users.status` becomes `"deleted"`, moderation/lockout state is cleared, and every active `auth_sessions` row for the user is revoked.
+- **Post-Commit Side Effects & Content Preservation:** Legacy Redis refresh tokens are cleaned up and the Account Deleted confirmation email is queued only after the database transaction commits. Published posts, articles, and comments remain intact so links and threads stay valid, while author attribution dynamically masks deleted users as `Deleted User` (and null avatar/username) rather than `Suspended User`.
+
+---
+
+## 2. Database Schema & Migration (0005)
+
+Migration `drizzle/0005_sad_frightful_four.sql` (with snapshot `drizzle/meta/0005_snapshot.json` and journal update in `drizzle/meta/_journal.json`) extends two schema files:
+
+- `src/db/schema/users.ts` — Adds `"deleted"` to `userStatusEnum` (`["active", "suspended", "banned", "deleted"]`).
+- `src/db/schema/auth-challenges.ts` — Adds `"account_deletion"` to `AuthChallengePurpose` and includes `'account_deletion'` in the `auth_challenges_purpose_check` SQL check constraint.
+
+---
+
+## 3. New & Updated Endpoints and Contracts
+
+### 3.1 User Self-Deletion Endpoints (`/api/v1/users/me/delete/*`)
+
+| Method & Endpoint                          | Auth                                                     | Request Contract & Behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| :----------------------------------------- | :------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/v1/users/me/delete/request-otp` | Bearer (`authenticate`)                                  | Validates that the caller has an active, non-admin account; revokes any prior unconsumed/unrevoked `account_deletion` challenges; creates a 15-minute challenge storing an HMAC-SHA256 digest (`writespace:account_deletion:<userId>:<otp>`, `maxAttempts: 5`); enqueues the 6-digit OTP email; returns `{ expiresMinutes: 15 }`.                                                                                                                                                                                                                                                                                |
+| `POST /api/v1/users/me/delete`             | Bearer (`authenticate`) + Zod (`deleteOwnAccountSchema`) | Validates `{ confirmUsername, password?, otp?, reason? }` (requires `confirmUsername` matching the account's username—case-insensitive, stripping leading `@`—plus either `password` or a 6-digit `otp`). Verifies `bcrypt.compare` against `passwordHash` or `timingSafeEqual` against the active OTP challenge (incrementing attempts on invalid OTP). Atomically updates `users.status = "deleted"`, consumes the challenge if used, and revokes all active sessions. Clears the `refreshToken` cookie, cleans up legacy Redis refresh tokens, and queues the Account Deleted confirmation email post-commit. |
+
+### 3.2 User Serialization & Type Updates
+
+- `src/modules/users/interface/user.interface.ts` — Adds `hasPassword: boolean` to `PublicUser` and omits internal moderation metadata (`statusReason`, `statusUpdatedAt`, `statusUpdatedBy`, `suspendedUntil`) from `PublicUser` while keeping `PublicProfile` focused on public profile fields.
+- `src/modules/users/user.service.ts` — `UserService.toPublicUser` computes `hasPassword: Boolean(user.passwordHash)` and strips `passwordHash`, `loginAttempts`, `lockUntil`, `googleAuth`, `githubAuth`, `statusReason`, `statusUpdatedAt`, `statusUpdatedBy`, and `suspendedUntil`.
+- `src/modules/auth/auth.service.ts` — `toPublicUser` also strips internal moderation columns and includes `hasPassword`.
+
+---
+
+## 4. Authentication, Moderation & Masking Guardrails
+
+### Sign-In & Password Reset (`src/modules/auth/auth.service.ts`)
+
+- `ensureAccountIsActive` throws a 403 error with `"This account has been deleted"` for `status === "deleted"`, distinct from `"Your account has been suspended"` and `"Your account has been banned"`.
+- `forgotPassword` returns the generic response early without issuing a reset token when `user.status` is `"deleted"` or `"banned"`.
+
+### Admin Directory, Lifecycle & Analytics (`src/modules/admin/`)
+
+- `src/modules/admin/dto/admin-user.dto.ts` allows filtering user lists by `status = "deleted"`.
+- `src/modules/admin/services/admin-user.service.ts` includes deleted counts in `listUsers()` global status counters and rejects `suspendUser` and `banUser` with 409 Conflict when the target account has `status === "deleted"`.
+- `src/modules/admin/services/admin-analytics.service.ts` includes deleted counts in `getOverview()` user statistics.
+
+### Author Masking & Crawler Previews
+
+- `src/shared/utils/author-masking.ts` exports `DELETED_AUTHOR_FULLNAME = "Deleted User"` and updates `maskPublicAuthor` so inactive accounts use `"Deleted User"` when `status === "deleted"` and `"Suspended User"` otherwise (clearing `username` and `profileImageUrl` and setting `isSuspended: true`).
+- `src/shared/middlewares/bot-interceptor.middleware.ts` imports `DELETED_AUTHOR_FULLNAME` and sets `displayAuthor` to `"Deleted User"` when `postData.authorStatus === "deleted"` and `"Suspended User"` for other non-active statuses.
+
+---
+
+## 5. Transactional Notification Emails
+
+- `src/modules/notification/templates/account-deletion.ts` — Adds two dark-editorial email templates built on `./layout`:
+  - `accountDeletionOtpTemplate` — Sends the 6-digit verification code, expiry window, and summary of deletion effects.
+  - `accountDeletedTemplate` — Confirms account closure (`@username`, UTC timestamp) and explains session sign-out, profile removal, and preservation of posts/articles/comments as `Deleted User`.
+- `src/modules/notification/notification.service.ts` — Adds `sendAccountDeletionOtpEmail` (configured with `removeOnFail: true` so failed job payloads do not retain OTPs) and `sendAccountDeletedEmail` to `INotificationService` and `NotificationService`.
+
+---
+
+## 6. File-by-File Manifest (feat/user-delete)
+
+### Modified Files (14)
+
+| File Path                                               | Summary of Changes                                                                                                |
+| :------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------- |
+| `drizzle/meta/_journal.json`                            | Registered migration `0005_sad_frightful_four`                                                                    |
+| `src/db/schema/auth-challenges.ts`                      | Added `"account_deletion"` purpose to type and check constraint                                                   |
+| `src/db/schema/users.ts`                                | Added `"deleted"` value to `userStatusEnum`                                                                       |
+| `src/modules/admin/dto/admin-user.dto.ts`               | Added `"deleted"` to user status filter enum                                                                      |
+| `src/modules/admin/services/admin-analytics.service.ts` | Added deleted user count to overview analytics                                                                    |
+| `src/modules/admin/services/admin-user.service.ts`      | Added deleted count to user directory stats and guarded `suspendUser`/`banUser` against deleted accounts          |
+| `src/modules/auth/auth.service.ts`                      | Handled `"deleted"` status in login/password-reset checks and updated `toPublicUser` shape                        |
+| `src/modules/notification/notification.service.ts`      | Added `sendAccountDeletionOtpEmail` and `sendAccountDeletedEmail`                                                 |
+| `src/modules/users/interface/user.interface.ts`         | Added `hasPassword` to `PublicUser` and refined omitted/picked fields                                             |
+| `src/modules/users/user.controller.ts`                  | Added `requestAccountDeletionOtp` and `deleteMe` handlers and cleared `refreshToken` cookie                       |
+| `src/modules/users/user.routes.ts`                      | Registered `POST /api/v1/users/me/delete/request-otp` and `POST /api/v1/users/me/delete`                          |
+| `src/modules/users/user.service.ts`                     | Implemented `requestAccountDeletionOtp` and `deleteOwnAccount`, updated `toPublicUser`                            |
+| `src/shared/middlewares/bot-interceptor.middleware.ts`  | Used `DELETED_AUTHOR_FULLNAME` for `"deleted"` post authors in bot OG previews                                    |
+| `src/shared/utils/author-masking.ts`                    | Added `DELETED_AUTHOR_FULLNAME` and distinguished `"deleted"` from suspended/banned authors in `maskPublicAuthor` |
+
+### Added Files (4)
+
+| File Path                                                | Purpose                                                                            |
+| :------------------------------------------------------- | :--------------------------------------------------------------------------------- |
+| `drizzle/0005_sad_frightful_four.sql`                    | Migration adding `'deleted'` enum value and `'account_deletion'` challenge purpose |
+| `drizzle/meta/0005_snapshot.json`                        | Drizzle schema snapshot for migration 0005                                         |
+| `src/modules/notification/templates/account-deletion.ts` | HTML/text templates for account deletion OTP and confirmation emails               |
+| `src/modules/users/dtos/delete-account.dto.ts`           | Zod request schema (`deleteOwnAccountSchema`) for self-deletion                    |
+
+---
+
 ## Verification
 
 - [x] `npm run lint` passes with zero ESLint errors or warnings.
