@@ -2,12 +2,16 @@ import { asc, and, eq } from "drizzle-orm";
 import type { Request, Response, NextFunction } from "express";
 
 import { db } from "../../db";
-import { contentItems, postMedia, posts, users } from "../../db/schema";
+import { contentItems, postMedia, posts, users } from "@db/schema";
 
-import type { ContentDocument } from "../../db/schema/content-document";
-import { extractContentText } from "../../modules/posts/domain/post-content";
+import type { ContentDocument } from "@db/schema/content-document";
+import { extractContentText } from "@modules/posts/domain/post-content";
 
 import logger from "@config/logger";
+import {
+  isActiveAccountStatus,
+  SUSPENDED_AUTHOR_FULLNAME,
+} from "@shared/utils/author-masking";
 
 /**
  * Converts a structured `ContentDocument` into a single-line plain-text
@@ -56,6 +60,7 @@ export const botInterceptor = async (
         .select({
           contentDocument: posts.contentDocument,
           authorName: users.fullname,
+          authorStatus: users.status,
         })
         .from(contentItems)
         .innerJoin(posts, eq(posts.id, contentItems.id))
@@ -83,7 +88,10 @@ export const botInterceptor = async (
         : "Join the conversation on Writespace.";
 
       // Short Posts intentionally do not have titles.
-      const title = `Post by ${postData.authorName || "Writespace User"}`;
+      const displayAuthor = isActiveAccountStatus(postData.authorStatus)
+        ? postData.authorName || "Writespace User"
+        : SUSPENDED_AUTHOR_FULLNAME;
+      const title = `Post by ${displayAuthor}`;
 
       // Post images are stored separately from the structured content body.
       const [firstMedia] = await db
@@ -135,7 +143,7 @@ export const botInterceptor = async (
           avatar: users.profileImageUrl,
         })
         .from(users)
-        .where(eq(users.username, username))
+        .where(and(eq(users.username, username), eq(users.status, "active")))
         .limit(1);
 
       if (!userData) {

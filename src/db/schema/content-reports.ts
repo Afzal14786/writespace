@@ -42,6 +42,18 @@ export const CONTENT_REPORT_STATUSES = [
 ] as const;
 export type ContentReportStatus = (typeof CONTENT_REPORT_STATUSES)[number];
 
+/**
+ * Enforcement action taken by an administrator when resolving a report.
+ */
+export const CONTENT_REPORT_RESOLUTION_ACTIONS = [
+  "none",
+  "hide_target",
+  "delete_target",
+  "hide_and_suspend_author",
+] as const;
+export type ContentReportResolutionAction =
+  (typeof CONTENT_REPORT_RESOLUTION_ACTIONS)[number];
+
 export const contentReports = pgTable(
   "content_reports",
   {
@@ -70,6 +82,21 @@ export const contentReports = pgTable(
       .notNull()
       .default("open"),
 
+    /** Administrator who reviewed or dismissed this report. */
+    reviewedBy: uuid("reviewed_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+
+    /** Timestamp when this report transitioned out of `open`. */
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+
+    /** Enforcement action executed alongside resolving the report. */
+    resolutionAction:
+      text("resolution_action").$type<ContentReportResolutionAction>(),
+
+    /** Optional operator note recorded during report triage. */
+    resolutionNote: text("resolution_note"),
+
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -92,6 +119,17 @@ export const contentReports = pgTable(
       "content_reports_status_check",
       sql`${table.status} IN ('open', 'reviewed', 'dismissed')`,
     ),
+
+    check(
+      "content_reports_resolution_action_check",
+      sql`${table.resolutionAction} IS NULL OR ${table.resolutionAction} IN (
+        'none',
+        'hide_target',
+        'delete_target',
+        'hide_and_suspend_author'
+      )`,
+    ),
+
     // Enforces at most one report per user per target item.
     uniqueIndex("content_reports_reporter_target_uidx").on(
       table.reporterId,

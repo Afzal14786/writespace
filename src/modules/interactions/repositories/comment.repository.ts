@@ -97,6 +97,7 @@ export class CommentRepository {
           id: contentItems.id,
           contentType: contentItems.contentType,
           status: contentItems.status,
+          moderationStatus: contentItems.moderationStatus,
         })
         .from(contentItems)
         .where(eq(contentItems.id, contentItemId))
@@ -107,9 +108,9 @@ export class CommentRepository {
         throw new AppError(HTTP_STATUS.NOT_FOUND, "Content not found");
       }
 
-      // Social comments are allowed only after the content is published.
-      // Return the same 404 as missing content to avoid exposing drafts.
-      if (item.status !== "published") {
+      // Social comments are allowed only on published, visible content.
+      // Return the same 404 as missing content to avoid exposing drafts/takedowns.
+      if (item.status !== "published" || item.moderationStatus !== "visible") {
         throw new AppError(HTTP_STATUS.NOT_FOUND, "Content not found");
       }
 
@@ -218,6 +219,7 @@ export class CommentRepository {
       isNull(comments.parentCommentId),
       eq(comments.moderationStatus, "visible"),
       eq(contentItems.status, "published"),
+      eq(contentItems.moderationStatus, "visible"),
     ];
 
     if (cursor) {
@@ -294,6 +296,7 @@ export class CommentRepository {
       eq(comments.parentCommentId, parentCommentId),
       eq(comments.moderationStatus, "visible"),
       eq(contentItems.status, "published"),
+      eq(contentItems.moderationStatus, "visible"),
     ];
 
     if (cursor) {
@@ -377,6 +380,7 @@ export class CommentRepository {
     if (requirePublished) {
       conditions.push(eq(comments.moderationStatus, "visible"));
       conditions.push(eq(contentItems.status, "published"));
+      conditions.push(eq(contentItems.moderationStatus, "visible"));
     }
 
     const result = await db

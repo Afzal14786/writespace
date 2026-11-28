@@ -132,13 +132,13 @@ router.put(
 
 /**
  * @route   DELETE /api/v1/users/:id
- * @desc    Suspend/Soft-delete account
- * @access  Private (Owner/Admin)
+ * @desc    Suspend account (admin-only legacy endpoint; prefer POST /api/v1/admin/users/:id/suspend)
+ * @access  Private (Admin)
  */
 router.delete(
   "/:id",
   authenticate,
-  authorize("admin", "user"),
+  authorize("admin"),
   UserController.deleteUser,
 );
 

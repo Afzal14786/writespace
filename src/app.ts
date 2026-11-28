@@ -9,6 +9,8 @@ import { configurePassport } from "./modules/auth/auth.utils";
 import routes from "./routes/index";
 
 import httpLogger from "./shared/middlewares/http-logger.middleware";
+import { requestIdMiddleware } from "./shared/middlewares/request-id.middleware";
+import { adminSystemService } from "./modules/admin/services/admin-system.service";
 import { apiLimiter } from "./shared/middlewares/rate-limit.middleware";
 import { botInterceptor } from "./shared/middlewares/bot-interceptor.middleware";
 import { errorHandler } from "./shared/middlewares/error.middleware";
@@ -24,6 +26,8 @@ app.use(cookieParser());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// Correlation ID & structured HTTP request logging
+app.use(requestIdMiddleware);
 // HTTP request logging
 app.use(httpLogger);
 
@@ -40,13 +44,26 @@ app.use(botInterceptor);
 // API routes
 app.use("/api/v1", apiLimiter, routes);
 
-// Health check
+// Liveness & Readiness Probes
 app.get("/health", (_req, res) => {
   res.status(200).json({
     status: "OK",
     timestamp: new Date().toISOString(),
     uptime: process.uptime(),
   });
+});
+
+app.get("/health/live", (_req, res) => {
+  res.status(200).json({
+    status: "alive",
+    timestamp: new Date().toISOString(),
+    uptime: process.uptime(),
+  });
+});
+
+app.get("/health/ready", async (_req, res) => {
+  const readiness = await adminSystemService.getReadinessStatus();
+  res.status(readiness.healthy ? 200 : 503).json(readiness);
 });
 
 // Error handler must be registered last
