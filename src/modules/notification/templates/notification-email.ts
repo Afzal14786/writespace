@@ -1,4 +1,9 @@
-import { baseEmailLayout, escapeHtml } from "./layout";
+import {
+  EMAIL_THEME,
+  baseEmailLayout,
+  emailKicker,
+  escapeHtml,
+} from "./layout";
 
 export interface NotificationEmailTemplateInput {
   recipientName: string;
@@ -17,9 +22,8 @@ export const NOTIFICATION_EMAIL_TEMPLATE_VERSION = "notification-email-v1";
 /**
  * Build a generic notification email from a persisted inbox notification.
  *
- * The template deliberately avoids rendering arbitrary presentationData
- * as HTML. Dynamic values are escaped, while the shared layout handles
- * Writespace branding and presentation.
+ * Dynamic values are escaped, while the shared layout handles Writespace
+ * branding and dark-editorial presentation.
  */
 export function notificationEmailTemplate(
   input: NotificationEmailTemplateInput,
@@ -38,32 +42,38 @@ export function notificationEmailTemplate(
   const safeBody = escapeHtml(body);
 
   const content = `
-    <p style="
-      margin: 0 0 24px;
-      color: #4E4A61;
-      font-size: 14px;
-      line-height: 1.7;
-    ">
-      Hello ${safeRecipientName},
-    </p>
+    ${emailKicker("Notification", "default")}
 
     <h1 style="
-      margin: 0 0 18px;
-      color: #191638;
-      font-family: Georgia, 'Times New Roman', serif;
-      font-size: 25px;
-      font-weight: 700;
-      line-height: 1.35;
-      letter-spacing: -0.4px;
+      margin: 0 0 14px;
+      color: ${EMAIL_THEME.ink};
+      font-family: ${EMAIL_THEME.fontSans};
+      font-size: 23px;
+      font-weight: 600;
+      line-height: 1.3;
+      letter-spacing: -0.025em;
     ">
       ${safeTitle}
     </h1>
 
+    <p style="
+      margin: 0 0 18px;
+      color: ${EMAIL_THEME.subtle};
+      font-size: 13px;
+      line-height: 1.6;
+    ">
+      Hello ${safeRecipientName},
+    </p>
+
     <div style="
-      color: #4E4A61;
-      font-family: Arial, Helvetica, sans-serif;
-      font-size: 15px;
-      line-height: 1.8;
+      padding: 18px 20px;
+      background-color: ${EMAIL_THEME.surfaceMuted};
+      border: 1px solid ${EMAIL_THEME.border};
+      border-radius: 10px;
+      color: ${EMAIL_THEME.secondary};
+      font-family: ${EMAIL_THEME.fontSans};
+      font-size: 14px;
+      line-height: 1.75;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     ">
@@ -71,24 +81,24 @@ export function notificationEmailTemplate(
     </div>
 
     <hr style="
-      margin: 30px 0 22px;
+      margin: 26px 0 18px;
       height: 0;
       border: 0;
-      border-top: 1px solid #EAE6E0;
+      border-top: 1px solid ${EMAIL_THEME.border};
     ">
 
     <p style="
       margin: 0;
-      color: #928C86;
+      color: ${EMAIL_THEME.subtle};
       font-size: 12px;
-      line-height: 1.7;
+      line-height: 1.65;
     ">
       You received this email because of activity associated with your
       Writespace account.
     </p>
   `.trim();
 
-  const html = baseEmailLayout(content, title);
+  const html = baseEmailLayout(content, title, body.slice(0, 140));
 
   const text = [
     `Hello ${recipientName},`,
@@ -97,7 +107,7 @@ export function notificationEmailTemplate(
     "",
     body,
     "",
-    "Ideas Beyond the Scroll.",
+    "Writespace — Ideas Beyond the Scroll",
     "",
     "You received this email because of activity associated with your Writespace account.",
   ].join("\n");

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { HTTP_STATUS } from "@shared/constants/http-codes";
 import { AppError } from "@shared/utils/app.error";
 
-import type { NotificationStatus } from "../../../db/schema/notifications";
+import type { NotificationStatus } from "@db/schema/notifications";
 
 import {
   notificationRepository,
@@ -57,6 +57,132 @@ function encodeCursor(cursor: NotificationInboxCursor): string {
   return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
 }
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface NotificationTargetSummary {
+  contentItemId: string;
+  contentType: "post" | "article";
+  articleSlug: string | null;
+  articleTitle: string | null;
+  commentId: string | null;
+  commentPreview: string | null;
+}
+
+function buildCommentPreview(raw: string, maxLength = 120): string {
+  const cleaned = raw
+    .replace(/```[\s\S]*?```/g, "[code]")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/[*_~>#]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (cleaned.length <= maxLength) {
+    return cleaned;
+  }
+
+  return `${cleaned.slice(0, maxLength - 1).trimEnd()}…`;
+}
+
+async function hydrateNotificationTargets(
+  rows: Array<{
+    resourceType: string | null;
+    resourceId: string | null;
+    presentationData: Record<string, unknown> | null;
+  }>,
+): Promise<Array<NotificationTargetSummary | null>> {
+  const commentIdSet = new Set<string>();
+  const directContentIdSet = new Set<string>();
+
+  for (const row of rows) {
+    if (
+      row.resourceType === "comment" &&
+      row.resourceId &&
+      UUID_REGEX.test(row.resourceId)
+    ) {
+      commentIdSet.add(row.resourceId);
+    }
+
+    if (
+      row.resourceType === "content_item" &&
+      row.resourceId &&
+      UUID_REGEX.test(row.resourceId)
+    ) {
+      directContentIdSet.add(row.resourceId);
+    }
+
+    const fromPresentation = row.presentationData?.contentItemId;
+    if (
+      typeof fromPresentation === "string" &&
+      UUID_REGEX.test(fromPresentation)
+    ) {
+      directContentIdSet.add(fromPresentation);
+    }
+  }
+
+  const commentSummaries =
+    await notificationRepository.findCommentSummariesByIds([...commentIdSet]);
+
+  const commentById = new Map(
+    commentSummaries.map((comment) => [comment.id, comment]),
+  );
+
+  for (const comment of commentSummaries) {
+    directContentIdSet.add(comment.contentItemId);
+  }
+
+  const contentSummaries =
+    await notificationRepository.findContentTargetSummariesByIds([
+      ...directContentIdSet,
+    ]);
+
+  const contentById = new Map(
+    contentSummaries.map((content) => [content.id, content]),
+  );
+
+  return rows.map((row) => {
+    const comment =
+      row.resourceType === "comment" && row.resourceId
+        ? (commentById.get(row.resourceId) ?? null)
+        : null;
+
+    const presentationContentId =
+      typeof row.presentationData?.contentItemId === "string"
+        ? row.presentationData.contentItemId
+        : null;
+
+    const contentItemId =
+      row.resourceType === "content_item" && row.resourceId
+        ? row.resourceId
+        : (comment?.contentItemId ?? presentationContentId);
+
+    if (!contentItemId) {
+      return null;
+    }
+
+    const content = contentById.get(contentItemId);
+    if (!content) {
+      return null;
+    }
+
+    const commentPreview =
+      comment && comment.moderationStatus === "visible"
+        ? buildCommentPreview(comment.content)
+        : null;
+
+    return {
+      contentItemId: content.id,
+      contentType: content.contentType,
+      articleSlug: content.articleSlug ?? null,
+      articleTitle: content.articleTitle ?? null,
+      commentId: comment?.id ?? null,
+      commentPreview,
+    };
+  });
+}
+
 /**
  * User-facing notification inbox operations.
  *
@@ -107,7 +233,9 @@ export class NotificationInboxService {
           })
         : null;
 
-    const formattedNotifications = pageRows.map((row) => ({
+    const targets = await hydrateNotificationTargets(pageRows);
+
+    const formattedNotifications = pageRows.map((row, index) => ({
       id: row.id,
       type: row.notificationType,
       category: row.category,
@@ -116,6 +244,7 @@ export class NotificationInboxService {
       body: row.body,
 
       presentationData: row.presentationData,
+      target: targets[index] ?? null,
 
       resource:
         row.resourceType && row.resourceId
@@ -182,6 +311,8 @@ export class NotificationInboxService {
       throw new AppError(HTTP_STATUS.NOT_FOUND, "Notification not found.");
     }
 
+    const [target] = await hydrateNotificationTargets([notification]);
+
     return {
       id: notification.id,
       type: notification.notificationType,
@@ -190,6 +321,7 @@ export class NotificationInboxService {
       title: notification.title,
       body: notification.body,
       presentationData: notification.presentationData,
+      target: target ?? null,
 
       resource:
         notification.resourceType && notification.resourceId

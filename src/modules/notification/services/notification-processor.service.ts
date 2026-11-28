@@ -487,8 +487,12 @@ export class NotificationProcessorService {
       payload.targetId,
     );
 
-    // Only Post reactions are grouped. Article reactions remain individual.
-    if (!contentItem || contentItem.contentType !== "post") {
+    // Group reactions across both Posts and Articles.
+    if (
+      !contentItem ||
+      (contentItem.contentType !== "post" &&
+        contentItem.contentType !== "article")
+    ) {
       return null;
     }
 
@@ -569,29 +573,32 @@ export class NotificationProcessorService {
           return null;
         }
 
+        const contentDetails =
+          payload.targetType === "COMMENT"
+            ? null
+            : await notificationRepository.findContentItemDetails(
+                transaction,
+                payload.targetId,
+              );
+
         const recipientId =
           payload.targetType === "COMMENT"
             ? await notificationRepository.findCommentAuthorId(
                 transaction,
                 payload.targetId,
               )
-            : await notificationRepository.findContentItemAuthorId(
-                transaction,
-                payload.targetId,
-              );
+            : (contentDetails?.authorId ?? null);
 
         if (!recipientId || recipientId === event.actorId) {
           return null;
         }
 
         const targetDescription =
-          payload.targetType === "COMMENT" ? "comment" : "content";
-
-        const title =
           payload.targetType === "COMMENT"
-            ? "New reaction on your comment"
-            : "New reaction on your content";
+            ? "comment"
+            : (contentDetails?.contentType ?? "content");
 
+        const title = `New reaction on your ${targetDescription}`;
         const body = `reacted to your ${targetDescription}.`;
 
         return this.createInboxNotification(event, {
@@ -603,6 +610,9 @@ export class NotificationProcessorService {
           presentationData: {
             reactionType: payload.reactionType,
             targetType: payload.targetType,
+            ...(contentDetails
+              ? { contentType: contentDetails.contentType }
+              : {}),
           },
           resourceType:
             payload.targetType === "COMMENT" ? "comment" : "content_item",
@@ -732,14 +742,17 @@ export class NotificationProcessorService {
           return null;
         }
 
+        const targetLabel = commentContext.contentType ?? "content";
+
         return this.createInboxNotification(event, {
           recipientUserId: commentContext.recipientUserId,
           actorUserId: event.actorId,
           notificationType: "COMMENT",
-          title: "New comment",
-          body: "commented on your content.",
+          title: `New comment on your ${targetLabel}`,
+          body: `commented on your ${targetLabel}.`,
           presentationData: {
             contentItemId: payload.contentItemId,
+            contentType: commentContext.contentType,
           },
           resourceType: "comment",
           resourceId: payload.commentId,
@@ -830,14 +843,22 @@ export class NotificationProcessorService {
           return null;
         }
 
+        const targetLabel =
+          mentionContext.contentType === "article"
+            ? "an article"
+            : mentionContext.contentType === "post"
+              ? "a post"
+              : "their content";
+
         return this.createInboxNotification(event, {
           recipientUserId: mentionContext.recipientUserId,
           actorUserId: event.actorId,
           notificationType: "MENTION",
           title: "You were mentioned",
-          body: "mentioned you in their content.",
+          body: `mentioned you in ${targetLabel}.`,
           presentationData: {
             contentItemId: payload.contentItemId,
+            contentType: mentionContext.contentType,
           },
           resourceType: "content_item",
           resourceId: payload.contentItemId,

@@ -1,4 +1,10 @@
-import { baseEmailLayout, escapeHtml } from "./layout";
+import {
+  EMAIL_THEME,
+  baseEmailLayout,
+  emailCallout,
+  emailKicker,
+  escapeHtml,
+} from "./layout";
 
 export interface SecurityAlertEmailTemplateInput {
   recipientName: string;
@@ -17,8 +23,7 @@ export const SECURITY_ALERT_EMAIL_TEMPLATE_VERSION = "auth-security-alert-v1";
 /**
  * Dedicated email for mandatory authentication and account-security alerts.
  *
- * Uses the shared Writespace layout while retaining a subtle coral security
- * indicator. Dynamic event content is escaped and never rendered as HTML.
+ * Dynamic event content is escaped and never rendered as HTML.
  */
 export function securityAlertEmailTemplate(
   input: SecurityAlertEmailTemplateInput,
@@ -39,59 +44,46 @@ export function securityAlertEmailTemplate(
   const subject = `Writespace security alert: ${normalizedTitle}`.slice(0, 160);
 
   const content = `
-    <p style="
-      margin: 0 0 12px;
-      color: #FF765E;
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 1.5px;
-      text-transform: uppercase;
-    ">
-      Account security
-    </p>
+    ${emailKicker("Account security", "danger")}
 
     <h1 style="
-      margin: 0 0 18px;
-      color: #191638;
-      font-family: Georgia, 'Times New Roman', serif;
-      font-size: 27px;
-      line-height: 1.3;
-      letter-spacing: -0.4px;
+      margin: 0 0 14px;
+      color: ${EMAIL_THEME.ink};
+      font-family: ${EMAIL_THEME.fontSans};
+      font-size: 24px;
+      font-weight: 600;
+      line-height: 1.25;
+      letter-spacing: -0.03em;
     ">
       ${safeTitle}
     </h1>
 
-    <p style="margin: 0 0 20px; color: #4E4A61;">
+    <p style="margin: 0 0 4px; color: ${EMAIL_THEME.secondary};">
       Hello ${safeRecipientName},
     </p>
 
-    <div style="
-      padding: 17px 19px;
-      background-color: #F8F6F1;
-      border-left: 3px solid #FF765E;
-      border-radius: 4px;
-      color: #4E4A61;
-      font-size: 14px;
-      line-height: 1.8;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-    ">
-      ${safeBody}
-    </div>
+    ${emailCallout(
+      `<div style="color: ${EMAIL_THEME.ink}; font-size: 14px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere;">${safeBody}</div>`,
+      "danger",
+    )}
 
     <p style="
-      margin: 24px 0 0;
-      color: #4E4A61;
-      font-size: 14px;
-      line-height: 1.8;
+      margin: 22px 0 0;
+      color: ${EMAIL_THEME.subtle};
+      font-size: 13px;
+      line-height: 1.7;
     ">
-      If you don't recognize this activity, open Writespace directly,
-      review your account security settings and check your active sessions.
-      Do not share your password or authentication codes with anyone.
+      If you don't recognize this activity, open Writespace directly, review
+      your security settings, and revoke any unrecognized active sessions. Never
+      share your password or authentication codes with anyone.
     </p>
   `.trim();
 
-  const html = baseEmailLayout(content, "Writespace Account Security");
+  const html = baseEmailLayout(
+    content,
+    "Writespace Account Security",
+    `${normalizedTitle} — Review your Writespace account activity.`,
+  );
 
   const text = [
     "WRITESPACE — ACCOUNT SECURITY",
@@ -105,7 +97,7 @@ export function securityAlertEmailTemplate(
     "If you don't recognize this activity, open Writespace directly, review your account security settings and check your active sessions.",
     "Do not share your password or authentication codes with anyone.",
     "",
-    "Ideas Beyond the Scroll",
+    "Writespace — Ideas Beyond the Scroll",
   ].join("\n");
 
   return {
