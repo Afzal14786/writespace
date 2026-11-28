@@ -5,15 +5,15 @@ import type { DatabaseTransaction } from "../../../db";
 import { HTTP_STATUS } from "@shared/constants/http-codes";
 import { AppError } from "@shared/utils/app.error";
 
-import { notificationGroupEvents } from "../../../db/schema/notification-group-events";
-import { notificationGroups } from "../../../db/schema/notification-groups";
+import { notificationGroupEvents } from "@db/schema/notification-group-events";
+import { notificationGroups } from "@db/schema/notification-groups";
 import {
   notifications,
   type NewNotification,
   type Notification,
-} from "../../../db/schema/notifications";
+} from "@db/schema/notifications";
 
-import { users } from "../../../db/schema/users";
+import { users } from "@db/schema/users";
 
 import {
   GROUPED_NOTIFICATION_ACTOR_DISPLAY_LIMIT,
@@ -135,6 +135,7 @@ export class NotificationGroupRepository {
         id: users.id,
         username: users.username,
         displayName: users.fullname,
+        profileImageUrl: users.profileImageUrl,
       })
       .from(rankedMemberships)
       .innerJoin(users, eq(rankedMemberships.actorUserId, users.id))
@@ -153,6 +154,7 @@ export class NotificationGroupRepository {
       id: string;
       username: string;
       displayName: string | null;
+      profileImageUrl: string | null;
     }>,
   ): Record<string, unknown> {
     return {
@@ -341,13 +343,22 @@ export class NotificationGroupRepository {
     const actors = await this.findGroupActorPreviews(transaction, group.id);
 
     // Keep the inbox item's update timestamp aligned with its group update.
+    // Bump the grouped card to the top as unread with the latest reactor.
+    const mergedPresentationData = {
+      ...notification.presentationData,
+      ...(input.notification.presentationData ?? {}),
+    };
+
     const [updatedNotification] = await transaction
       .update(notifications)
       .set({
+        actorUserId: input.actorUserId,
         presentationData: this.buildGroupedPresentationData(
-          notification.presentationData,
+          mergedPresentationData,
           actors,
         ),
+        readAt: null,
+        createdAt: input.occurredAt,
         updatedAt: now,
       })
       .where(
