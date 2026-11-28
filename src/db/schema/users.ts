@@ -15,6 +15,7 @@ export const userStatusEnum = pgEnum("user_status", [
   "active",
   "suspended",
   "banned",
+  "deleted",
 ]);
 
 /** Platform permission level; do not confuse this with content ownership. */
