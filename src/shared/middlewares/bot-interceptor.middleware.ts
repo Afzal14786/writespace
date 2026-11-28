@@ -10,6 +10,7 @@ import { extractContentText } from "@modules/posts/domain/post-content";
 import logger from "@config/logger";
 import {
   isActiveAccountStatus,
+  DELETED_AUTHOR_FULLNAME,
   SUSPENDED_AUTHOR_FULLNAME,
 } from "@shared/utils/author-masking";
 
@@ -90,7 +91,9 @@ export const botInterceptor = async (
       // Short Posts intentionally do not have titles.
       const displayAuthor = isActiveAccountStatus(postData.authorStatus)
         ? postData.authorName || "Writespace User"
-        : SUSPENDED_AUTHOR_FULLNAME;
+        : postData.authorStatus === "deleted"
+          ? DELETED_AUTHOR_FULLNAME
+          : SUSPENDED_AUTHOR_FULLNAME;
       const title = `Post by ${displayAuthor}`;
 
       // Post images are stored separately from the structured content body.

@@ -17,7 +17,8 @@ export type AuthChallengePurpose =
   | "email_verification"
   | "password_reset"
   | "email_change"
-  | "account_appeal";
+  | "account_appeal"
+  | "account_deletion";
 
 /**
  * Temporary authentication challenges.
@@ -64,7 +65,8 @@ export const authChallenges = pgTable(
         'email_verification',
         'password_reset',
         'email_change',
-        'account_appeal'
+        'account_appeal',
+        'account_deletion'
       )`,
     ),
 

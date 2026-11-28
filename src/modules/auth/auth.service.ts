@@ -103,19 +103,23 @@ function createPasswordResetTokenDigest(token: string): string {
 type AuthPublicUser = Omit<PublicUser, "googleAuth" | "githubAuth">;
 
 function toPublicUser(user: typeof users.$inferSelect): AuthPublicUser {
-  // Create a separate object so the original database result remains unchanged.
+  const hasPassword = Boolean(user.passwordHash);
   const publicFields = { ...user };
 
-  // Remove sensitive authentication and account-management fields.
   Reflect.deleteProperty(publicFields, "passwordHash");
   Reflect.deleteProperty(publicFields, "loginAttempts");
   Reflect.deleteProperty(publicFields, "lockUntil");
-
-  // Authentication provider flags are internal implementation details.
   Reflect.deleteProperty(publicFields, "googleAuth");
   Reflect.deleteProperty(publicFields, "githubAuth");
+  Reflect.deleteProperty(publicFields, "statusReason");
+  Reflect.deleteProperty(publicFields, "statusUpdatedAt");
+  Reflect.deleteProperty(publicFields, "statusUpdatedBy");
+  Reflect.deleteProperty(publicFields, "suspendedUntil");
 
-  return publicFields;
+  return {
+    ...publicFields,
+    hasPassword,
+  };
 }
 
 class AuthService {
@@ -609,12 +613,17 @@ class AuthService {
    */
   public async forgotPassword(email: string) {
     const [user] = await db
-      .select({ id: users.id, username: users.username, email: users.email })
+      .select({
+        id: users.id,
+        username: users.username,
+        email: users.email,
+        status: users.status,
+      })
       .from(users)
       .where(eq(users.email, email))
       .limit(1);
 
-    if (!user) {
+    if (!user || user.status === "deleted" || user.status === "banned") {
       return { message: "If that email exists, a reset link has been sent." };
     }
 
@@ -827,6 +836,13 @@ class AuthService {
   }
 
   private ensureAccountIsActive(status: User["status"]): void {
+    if (status === "deleted") {
+      throw new AppError(
+        HTTP_STATUS.FORBIDDEN,
+        "This account has been deleted",
+      );
+    }
+
     if (status === "banned") {
       throw new AppError(HTTP_STATUS.FORBIDDEN, "Your account has been banned");
     }

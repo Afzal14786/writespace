@@ -12,6 +12,7 @@ import { parseFormDataJson } from "@shared/middlewares/parse-form-data.middlewar
 import { upload } from "@shared/middlewares/upload.middleware";
 import { UpdateProfileSchema } from "./dtos/update-profile.dto";
 import { updatePasswordSchema } from "./dtos/update-password.dto";
+import { deleteOwnAccountSchema } from "./dtos/delete-account.dto";
 
 const router = Router();
 
@@ -92,6 +93,29 @@ router.put(
   authenticate,
   validate(updatePasswordSchema),
   UserController.updatePassword,
+);
+
+/**
+ * @route   POST /api/v1/users/me/delete/request-otp
+ * @desc    Send a 6-digit verification code to confirm self-deletion
+ * @access  Private
+ */
+router.post(
+  "/me/delete/request-otp",
+  authenticate,
+  UserController.requestAccountDeletionOtp,
+);
+
+/**
+ * @route   POST /api/v1/users/me/delete
+ * @desc    Delete the authenticated user's own account (password or OTP verified)
+ * @access  Private
+ */
+router.post(
+  "/me/delete",
+  authenticate,
+  validate(deleteOwnAccountSchema),
+  UserController.deleteMe,
 );
 
 /**

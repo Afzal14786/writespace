@@ -1,6 +1,22 @@
-import { and, asc, desc, eq, ilike, ne, or, sql, type SQL } from "drizzle-orm";
-import bcrypt from "bcryptjs";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  ilike,
+  isNull,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 
+import { createHmac, randomInt, timingSafeEqual } from "crypto";
+import env from "@config/env";
+import bcrypt from "bcryptjs";
+import { authChallenges } from "@db/schema/auth-challenges";
+import type { DeleteOwnAccountInput } from "./dtos/delete-account.dto";
 import { db } from "../../db";
 import { users, type User } from "@db/schema/users";
 import { follows } from "@db/schema/follows";
@@ -23,6 +39,21 @@ import {
 import { notificationService } from "../notification/notification.service";
 
 const SALT_ROUNDS = 12;
+
+const ACCOUNT_DELETION_OTP_TTL_MINUTES = 15;
+
+function hashAccountDeletionOtp(userId: string, otp: string): string {
+  return createHmac("sha256", Buffer.from(env.AUTH_CHALLENGE_SECRET, "hex"))
+    .update(`writespace:account_deletion:${userId}:${otp}`)
+    .digest("hex");
+}
+
+function safeDigestEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, "hex");
+  const bufB = Buffer.from(b, "hex");
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
 
 export interface UsernameAvailability {
   available: boolean;
@@ -48,6 +79,7 @@ export class UserService {
    * returning a user record to the account owner.
    */
   private static toPublicUser(user: User): PublicUser {
+    const hasPassword = Boolean(user.passwordHash);
     const publicFields = { ...user };
 
     Reflect.deleteProperty(publicFields, "passwordHash");
@@ -60,7 +92,10 @@ export class UserService {
     Reflect.deleteProperty(publicFields, "statusUpdatedBy");
     Reflect.deleteProperty(publicFields, "suspendedUntil");
 
-    return publicFields as PublicUser;
+    return {
+      ...publicFields,
+      hasPassword,
+    } as PublicUser;
   }
 
   /**
@@ -602,6 +637,285 @@ export class UserService {
       message:
         "Password updated successfully. Other sessions have been signed out.",
     };
+  }
+
+  /**
+   * Issue a 6-digit email verification code for authenticated self-deletion.
+   * Allows OAuth-only accounts (Google/GitHub) and password users alike to
+   * confirm ownership before permanently closing their account.
+   */
+  public static async requestAccountDeletionOtp(
+    userId: string,
+  ): Promise<{ message: string; expiresMinutes: number }> {
+    const [account] = await db
+      .select({
+        id: users.id,
+        fullname: users.fullname,
+        username: users.username,
+        email: users.email,
+        role: users.role,
+        status: users.status,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+
+    if (!account || account.status !== "active") {
+      throw new AppError(
+        HTTP_STATUS.NOT_FOUND,
+        "Active user account not found",
+      );
+    }
+
+    if (account.role === "admin") {
+      throw new AppError(
+        HTTP_STATUS.FORBIDDEN,
+        "Administrator accounts cannot be self-deleted",
+      );
+    }
+
+    const otp = String(randomInt(100000, 1000000));
+    const secretHash = hashAccountDeletionOtp(account.id, otp);
+    const now = new Date();
+    const expiresAt = new Date(
+      now.getTime() + ACCOUNT_DELETION_OTP_TTL_MINUTES * 60 * 1000,
+    );
+
+    await db.transaction(async (tx) => {
+      // Revoke any prior open deletion challenges for this user.
+      await tx
+        .update(authChallenges)
+        .set({ revokedAt: now })
+        .where(
+          and(
+            eq(authChallenges.userId, account.id),
+            eq(authChallenges.purpose, "account_deletion"),
+            isNull(authChallenges.consumedAt),
+            isNull(authChallenges.revokedAt),
+          ),
+        );
+
+      await tx.insert(authChallenges).values({
+        userId: account.id,
+        purpose: "account_deletion",
+        targetEmail: account.email,
+        secretHash,
+        attempts: 0,
+        maxAttempts: 5,
+        expiresAt,
+      });
+    });
+
+    await notificationService.sendAccountDeletionOtpEmail(
+      account.email,
+      account.fullname,
+      account.username,
+      otp,
+      ACCOUNT_DELETION_OTP_TTL_MINUTES,
+    );
+
+    return {
+      message: "A 6-digit verification code has been sent to your email.",
+      expiresMinutes: ACCOUNT_DELETION_OTP_TTL_MINUTES,
+    };
+  }
+
+  /**
+   * Voluntarily delete the authenticated user's own account (`status = "deleted"`).
+   *
+   * Security & data-integrity guarantees:
+   * - Blocks `admin` accounts from self-deleting to prevent operator lockout.
+   * - Requires exact username confirmation + either valid password or valid OTP.
+   * - Atomically sets `status = "deleted"`, consumes the OTP (if used), revokes
+   *   all active `auth_sessions`, and preserves published content dynamically
+   *   masked as "Deleted User" (distinct from admin "Suspended User").
+   * - Post-commit: cleans up legacy Redis refresh tokens and queues the
+   *   Account Deleted confirmation email.
+   */
+  public static async deleteOwnAccount(
+    userId: string,
+    data: DeleteOwnAccountInput,
+  ): Promise<void> {
+    const [account] = await db
+      .select({
+        id: users.id,
+        fullname: users.fullname,
+        username: users.username,
+        email: users.email,
+        passwordHash: users.passwordHash,
+        role: users.role,
+        status: users.status,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+
+    if (!account || account.status !== "active") {
+      throw new AppError(
+        HTTP_STATUS.NOT_FOUND,
+        "Active user account not found",
+      );
+    }
+
+    if (account.role === "admin") {
+      throw new AppError(
+        HTTP_STATUS.FORBIDDEN,
+        "Administrator accounts cannot be self-deleted",
+      );
+    }
+
+    const normalizedConfirmation = data.confirmUsername
+      .trim()
+      .replace(/^@/, "")
+      .toLowerCase();
+
+    if (normalizedConfirmation !== account.username.toLowerCase()) {
+      throw new AppError(
+        HTTP_STATUS.BAD_REQUEST,
+        "Confirmation username does not match your account username",
+      );
+    }
+
+    const now = new Date();
+    let challengeIdToConsume: string | null = null;
+
+    if (data.password) {
+      if (!account.passwordHash) {
+        throw new AppError(
+          HTTP_STATUS.BAD_REQUEST,
+          "This account uses social login. Please verify deletion with a 6-digit email code.",
+        );
+      }
+
+      const passwordMatches = await bcrypt.compare(
+        data.password,
+        account.passwordHash,
+      );
+
+      if (!passwordMatches) {
+        throw new AppError(
+          HTTP_STATUS.UNAUTHORIZED,
+          "Incorrect password. Account deletion cancelled.",
+        );
+      }
+    } else if (data.otp) {
+      const [challenge] = await db
+        .select()
+        .from(authChallenges)
+        .where(
+          and(
+            eq(authChallenges.userId, account.id),
+            eq(authChallenges.purpose, "account_deletion"),
+            isNull(authChallenges.consumedAt),
+            isNull(authChallenges.revokedAt),
+            gt(authChallenges.expiresAt, now),
+          ),
+        )
+        .orderBy(desc(authChallenges.createdAt))
+        .limit(1);
+
+      if (!challenge || challenge.attempts >= challenge.maxAttempts) {
+        throw new AppError(
+          HTTP_STATUS.BAD_REQUEST,
+          "Verification code is invalid or expired. Please request a new code.",
+        );
+      }
+
+      const submittedHash = hashAccountDeletionOtp(account.id, data.otp);
+      if (!safeDigestEqual(submittedHash, challenge.secretHash)) {
+        await db
+          .update(authChallenges)
+          .set({ attempts: sql`${authChallenges.attempts} + 1` })
+          .where(eq(authChallenges.id, challenge.id));
+
+        throw new AppError(
+          HTTP_STATUS.UNAUTHORIZED,
+          "Invalid verification code.",
+        );
+      }
+
+      challengeIdToConsume = challenge.id;
+    } else {
+      throw new AppError(
+        HTTP_STATUS.BAD_REQUEST,
+        account.passwordHash
+          ? "Please confirm deletion with your password or an email verification code."
+          : "Please request and enter the 6-digit verification code sent to your email.",
+      );
+    }
+
+    await db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select({ id: users.id, status: users.status, role: users.role })
+        .from(users)
+        .where(eq(users.id, userId))
+        .for("update");
+
+      if (!locked || locked.status !== "active") {
+        throw new AppError(HTTP_STATUS.CONFLICT, "Account is no longer active");
+      }
+
+      if (locked.role === "admin") {
+        throw new AppError(
+          HTTP_STATUS.FORBIDDEN,
+          "Administrator accounts cannot be self-deleted",
+        );
+      }
+
+      if (challengeIdToConsume) {
+        await tx
+          .update(authChallenges)
+          .set({ consumedAt: now })
+          .where(eq(authChallenges.id, challengeIdToConsume));
+      }
+
+      await tx
+        .update(users)
+        .set({
+          status: "deleted",
+          statusReason: data.reason ?? "User requested account deletion",
+          statusUpdatedAt: now,
+          statusUpdatedBy: userId,
+          suspendedUntil: null,
+          loginAttempts: 0,
+          lockUntil: null,
+        })
+        .where(eq(users.id, userId));
+
+      await sessionService.revokeAllUserSessionsInTransaction(
+        tx,
+        userId,
+        now,
+        "account_deleted",
+      );
+    });
+
+    // Post-commit cleanup & confirmation email (never fail an already-committed deletion).
+    try {
+      await authService.revokeAllRefreshTokens(userId);
+    } catch (error) {
+      logger.error(
+        "Failed to clean up legacy refresh tokens after self-deletion",
+        {
+          userId,
+          error,
+        },
+      );
+    }
+
+    try {
+      await notificationService.sendAccountDeletedEmail(
+        account.email,
+        account.fullname,
+        account.username,
+        now.toISOString(),
+      );
+    } catch (error) {
+      logger.error("Failed to enqueue account deleted confirmation email", {
+        userId,
+        error,
+      });
+    }
   }
 
   /**
