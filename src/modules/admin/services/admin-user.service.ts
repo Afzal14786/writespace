@@ -174,6 +174,7 @@ export class AdminUserService {
           active: sql<number>`COUNT(*) FILTER (WHERE ${users.status} = 'active')::int`,
           suspended: sql<number>`COUNT(*) FILTER (WHERE ${users.status} = 'suspended')::int`,
           banned: sql<number>`COUNT(*) FILTER (WHERE ${users.status} = 'banned')::int`,
+          deleted: sql<number>`COUNT(*) FILTER (WHERE ${users.status} = 'deleted')::int`,
           admins: sql<number>`COUNT(*) FILTER (WHERE ${users.role} = 'admin')::int`,
         })
         .from(users),
@@ -189,6 +190,7 @@ export class AdminUserService {
         active: Number(globalCountsRow?.active ?? 0),
         suspended: Number(globalCountsRow?.suspended ?? 0),
         banned: Number(globalCountsRow?.banned ?? 0),
+        deleted: Number(globalCountsRow?.deleted ?? 0),
         admins: Number(globalCountsRow?.admins ?? 0),
       },
       pagination: {
@@ -441,6 +443,13 @@ export class AdminUserService {
         );
       }
 
+      if (account.status === "deleted") {
+        throw new AppError(
+          HTTP_STATUS.CONFLICT,
+          "Account was deleted by the user and cannot be suspended.",
+        );
+      }
+
       const [updated] = await tx
         .update(users)
         .set({
@@ -558,6 +567,13 @@ export class AdminUserService {
         throw new AppError(
           HTTP_STATUS.CONFLICT,
           "User account is already banned",
+        );
+      }
+
+      if (account.status === "deleted") {
+        throw new AppError(
+          HTTP_STATUS.CONFLICT,
+          "Account was deleted by the user.",
         );
       }
 
