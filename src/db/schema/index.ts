@@ -53,3 +53,8 @@ export * from "./waitlist";
 
 export * from "./article-media";
 export * from "./content-reports";
+
+// Admin operations and moderation audit log.
+export * from "./admin-audit-logs";
+
+export * from "./account-appeals";
