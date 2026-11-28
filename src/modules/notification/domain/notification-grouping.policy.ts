@@ -4,7 +4,7 @@
  * The five-minute window is calculated from the source event's
  * occurrence time, not the time at which a worker processes it.
  */
-export const POST_REACTION_GROUPING_WINDOW_MS = 5 * 60 * 1000;
+export const POST_REACTION_GROUPING_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Maximum number of distinct actors displayed in a grouped notification.
@@ -30,7 +30,8 @@ interface PostReactionGroupingKeyInput {
 export function createPostReactionGroupingKey(
   input: PostReactionGroupingKeyInput,
 ): string {
-  return `post-reaction:${input.contentItemId}:${input.reactionType}`;
+  void input.reactionType;
+  return `content-reaction:${input.contentItemId}`;
 }
 
 /**
