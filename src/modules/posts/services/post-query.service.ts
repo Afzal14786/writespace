@@ -17,6 +17,10 @@ import type { PostMedia } from "@db/schema";
 
 import { AppError } from "@shared/utils/app.error";
 import { HTTP_STATUS } from "@shared/constants/http-codes";
+import {
+  maskPublicAuthor,
+  maskPublicAuthorWithFollow,
+} from "@shared/utils/author-masking";
 
 /** Allowed lifecycle status filters for author-owned Post queries (GET /posts/me). */
 export const POST_STATUS_FILTERS = ["draft", "scheduled", "published"] as const;
@@ -36,6 +40,7 @@ export interface HydratedMention {
   username: string;
   fullname: (typeof users.$inferSelect)["fullname"];
   profileImageUrl: (typeof users.$inferSelect)["profileImageUrl"];
+  isSuspended: boolean;
 }
 
 type PostMentionLookup = Map<string, HydratedMention[]>;
@@ -371,11 +376,14 @@ class PostQueryService {
         username: users.username,
         fullname: users.fullname,
         profileImageUrl: users.profileImageUrl,
+        status: users.status,
       })
       .from(users)
       .where(inArray(users.id, [...allUserIds]));
 
-    const userById = new Map(rows.map((row) => [row.id, row]));
+    const userById = new Map(
+      rows.map(({ status, ...row }) => [row.id, maskPublicAuthor(row, status)]),
+    );
 
     for (const [postId, userIds] of idsByPost.entries()) {
       const hydrated: HydratedMention[] = [];
@@ -435,6 +443,7 @@ class PostQueryService {
           fullname: users.fullname,
           profileImageUrl: users.profileImageUrl,
         },
+        authorStatus: users.status,
       })
       .from(contentItems)
       .innerJoin(posts, eq(posts.id, contentItems.id))
@@ -483,10 +492,11 @@ class PostQueryService {
       myReaction,
       isLikedByMe: myReaction === "like",
       isSavedByMe: savedPostIds.has(postId),
-      author: {
-        ...row.author,
-        isFollowingByMe: followedAuthorIds.has(row.post.authorId),
-      },
+      author: maskPublicAuthorWithFollow(
+        row.author,
+        row.authorStatus,
+        followedAuthorIds.has(row.post.authorId),
+      ),
     };
   }
 
@@ -556,6 +566,7 @@ class PostQueryService {
       authorUsername: users.username,
       authorProfileImage: users.profileImageUrl,
       authorFullname: users.fullname,
+      authorStatus: users.status,
     };
 
     const conditions: SQL<unknown>[] = [
@@ -631,6 +642,7 @@ class PostQueryService {
         authorUsername,
         authorProfileImage,
         authorFullname,
+        authorStatus,
         cursorPublishDate,
         ...post
       } = row;
@@ -647,13 +659,16 @@ class PostQueryService {
         isLikedByMe: myReaction === "like",
         isSavedByMe: savedPostIds.has(post.id),
 
-        author: {
-          id: post.authorId,
-          username: authorUsername,
-          fullname: authorFullname,
-          profileImageUrl: authorProfileImage,
-          isFollowingByMe: followedAuthorIds.has(post.authorId),
-        },
+        author: maskPublicAuthorWithFollow(
+          {
+            id: post.authorId,
+            username: authorUsername,
+            fullname: authorFullname,
+            profileImageUrl: authorProfileImage,
+          },
+          authorStatus,
+          followedAuthorIds.has(post.authorId),
+        ),
       };
     });
 
@@ -792,6 +807,7 @@ class PostQueryService {
           username: authorUsername,
           fullname: authorFullname,
           profileImageUrl: authorProfileImage,
+          isSuspended: false,
           isFollowingByMe: false,
         },
       };
