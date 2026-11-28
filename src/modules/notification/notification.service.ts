@@ -12,6 +12,11 @@ import {
   appealRejectedTemplate,
 } from "./templates/appeal-decision";
 
+import {
+  accountDeletedTemplate,
+  accountDeletionOtpTemplate,
+} from "./templates/account-deletion";
+
 /**
  * Legacy email facade retained for existing authentication and user flows.
  *
@@ -59,6 +64,21 @@ interface INotificationService {
     to: string,
     recipientName: string,
     reviewNote?: string | null,
+  ): Promise<void>;
+
+  sendAccountDeletionOtpEmail(
+    to: string,
+    recipientName: string,
+    username: string,
+    otp: string,
+    expiresMinutes: number,
+  ): Promise<void>;
+
+  sendAccountDeletedEmail(
+    to: string,
+    recipientName: string,
+    username: string,
+    deletedAtIso: string,
   ): Promise<void>;
 }
 
@@ -225,6 +245,54 @@ class NotificationService implements INotificationService {
     await addEmailJob({
       to,
       subject: "Your Writespace Account Has Been Restored",
+      html,
+      text,
+    });
+  }
+
+  public async sendAccountDeletionOtpEmail(
+    to: string,
+    recipientName: string,
+    username: string,
+    otp: string,
+    expiresMinutes: number,
+  ): Promise<void> {
+    const { html, text } = accountDeletionOtpTemplate({
+      recipientName,
+      username,
+      otp,
+      expiresMinutes,
+    });
+
+    await addEmailJob(
+      {
+        to,
+        subject: "Confirm Your Writespace Account Deletion",
+        html,
+        text,
+      },
+      {
+        // Short-lived OTP secret; discard permanently failed jobs.
+        removeOnFail: true,
+      },
+    );
+  }
+
+  public async sendAccountDeletedEmail(
+    to: string,
+    recipientName: string,
+    username: string,
+    deletedAtIso: string,
+  ): Promise<void> {
+    const { html, text } = accountDeletedTemplate({
+      recipientName,
+      username,
+      deletedAtIso,
+    });
+
+    await addEmailJob({
+      to,
+      subject: "Your Writespace Account Has Been Deleted",
       html,
       text,
     });
