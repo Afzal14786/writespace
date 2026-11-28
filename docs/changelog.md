@@ -265,6 +265,156 @@ _Phase 2 Batch 3 — all files Added; no modifications(except those files who ar
 - **Dark-Editorial Email Template Redesign (`src/modules/notification/templates/*`):**
   - Migrated all 8 transactional, security, and notification templates (`otp-verify.ts`, `welcome.ts`, `login-alert.ts`, `password-reset.ts`, `password-update.ts`, `profile-update.ts`, `security-alert.ts`, `notification-email.ts`) to the redesigned shared layout with monospace metadata/OTP blocks and preheader text while preserving all existing function exports, input types, and template version constants.
 
+---
+
+# Changelog — Suspended Author Masking (`feat/suspended-author-masking`)
+
+**Date:** 2026-11-28  
+**Repository:** `writespace` (Backend API)  
+**Branch:** `feat/suspended-author-masking`  
+**Scope:** Public content & interaction read paths (`posts`, `articles`, `comments`, `mentions`)
+
+---
+
+## Summary
+
+Implemented server-side **Suspended Author Masking** across all public Post, Article, Comment, Reply, and Mention read endpoints. When a user account is suspended (or otherwise inactive), their published content and comments remain visible to preserve platform discussions and canonical links, while all personally identifiable profile fields (`fullname`, `username`, `profileImageUrl`) are stripped at the API boundary before leaving the server.
+
+---
+
+## Product & Security Policy
+
+- **Preserve Content Continuity:** Published Posts, Articles, and Comments authored by a suspended account remain readable so shared links, technical discussions, and reply threads do not break.
+- **Enforce Identity Anonymization Server-Side:** Rather than relying on frontend-only hiding (which would still leak real names, handles, and avatar URLs in raw JSON responses), identity masking is applied in the backend query/repository layer.
+- **Fail-Safe Default:** Masking checks strictly for `status === "active"`. Any non-active state (`suspended`, `banned`, or future moderation states) is automatically anonymized without requiring extra conditionals across modules.
+- **Zero Extra Database Queries:** Status lookup piggybacks on existing `INNER JOIN users` queries (`users.status`), introducing zero schema migrations and zero additional database round-trips.
+
+---
+
+## Core Masking Logic (`src/shared/utils/author-masking.ts`)
+
+Added a centralized utility module to keep author anonymization consistent across every content and interaction service:
+
+- **`SUSPENDED_AUTHOR_FULLNAME = "Suspended User"`** — Canonical display name for anonymized accounts.
+- **`isActiveAccountStatus(status)`** — Returns `true` strictly when `status === "active"`.
+- **`maskPublicAuthor(author, status)`**:
+  - **Active account (`status === "active"`):** Returns the original `author` object with `isSuspended: false`.
+  - **Inactive account (`status !== "active"`):** Preserves `id` (for stable client list keys and internal references) while scrubbing identifying fields:
+    ```json
+    {
+      "id": "<author-uuid>",
+      "username": "",
+      "fullname": "Suspended User",
+      "profileImageUrl": null,
+      "isSuspended": true
+    }
+    ```
+- **`maskPublicAuthorWithFollow(author, status, isFollowingByMe)`** — Wraps `maskPublicAuthor` and forces `isFollowingByMe: false` whenever `isSuspended` is `true`, ensuring clients never expose follow state or follow actions for suspended accounts.
+
+---
+
+## Detailed Changes by File
+
+### 1. Added `src/shared/utils/author-masking.ts`
+
+- Created shared types (`PublicAuthorBase`, `MaskedPublicAuthor`) and helper functions (`isActiveAccountStatus`, `maskPublicAuthor`, `maskPublicAuthorWithFollow`) as the single source of truth for public author anonymization.
+
+### 2. Modified `src/modules/posts/services/post-query.service.ts`
+
+- **Single Post Retrieval (`getPost`)**:
+  - Extended the Drizzle projection to select `authorStatus: users.status`.
+  - Replaced raw `author` construction with `maskPublicAuthorWithFollow(row.author, row.authorStatus, followedAuthorIds.has(row.post.authorId))`.
+- **Public Post Feed (`getPosts`)**:
+  - Added `authorStatus: users.status` to `selectFields`.
+  - Stripped `authorStatus` from the returned post object and mapped the embedded `author` through `maskPublicAuthorWithFollow(...)`.
+- **Inline Mention Hydration (`getMentionsByPosts`)**:
+  - Extended `HydratedMention` with `isSuspended: boolean`.
+  - Added `status: users.status` to the batch `users` lookup query (`inArray(users.id, ...)`).
+  - Mapped each hydrated user through `maskPublicAuthor(row, status)` so mentions pointing to suspended users do not leak handles or link to 404 profiles.
+- **Author Studio / Own Posts (`getMyPosts`)**:
+  - Added `isSuspended: false` to the returned `author` object to keep the TypeScript/JSON author DTO shape identical across all Post endpoints.
+
+### 3. Modified `src/modules/articles/services/article-query.service.ts`
+
+- **Single Article Retrieval (`getArticleByCondition` — shared by `getArticleBySlug` & `getArticleById`)**:
+  - Selected `authorStatus: users.status` alongside the joined author record.
+  - Masked the returned `author` via `maskPublicAuthorWithFollow(row.author, row.authorStatus, followedAuthorIds.has(article.authorId))`.
+- **Public Article Feed (`getArticles`)**:
+  - Added `authorStatus: users.status` to `selectFields`.
+  - Stripped `authorStatus` from the formatted payload and applied `maskPublicAuthorWithFollow(...)` to each article's `author`.
+- **Inline Mention Hydration (`getMentionsByArticles`)**:
+  - Extended `HydratedMention` with `isSuspended: boolean`.
+  - Added `status: users.status` to the batch mention query and mapped hydrated mention records through `maskPublicAuthor(row, status)`.
+- **Author Studio / Own Articles (`getMyArticles`)**:
+  - Added `isSuspended: false` to the `author` object to maintain a uniform response contract.
+
+### 4. Modified `src/modules/interactions/repositories/comment.repository.ts`
+
+- **Top-Level Comments (`getTopLevelComments`)**:
+  - Added `authorStatus: users.status` to the comment query projection.
+  - Mapped each row to strip `authorStatus` and pass `author` through `maskPublicAuthor(author, authorStatus)`.
+- **Nested Replies (`getCommentReplies`)**:
+  - Added `authorStatus: users.status` and mapped each reply's `author` through `maskPublicAuthor(author, authorStatus)`.
+- **Single Comment Lookup (`findCommentById` — backing `getCommentById` & `getCommentByIdForManagement`)**:
+  - Selected `authorStatus: users.status` and anonymized `author` via `maskPublicAuthor(author, authorStatus)` while preserving internal `authorId` on the comment record for ownership checks.
+
+---
+
+## API Response Contract Changes
+
+All public `author` objects (on Posts, Articles, Comments, and Replies) and `mentions[]` entries now include the boolean flag `isSuspended`.
+
+### Active Author Payload
+
+```json
+{
+  "author": {
+    "id": "f498b153-9533-4cd8-bce9-14615e2e945b",
+    "username": "mdafzal9131",
+    "fullname": "Md Afzal",
+    "profileImageUrl": "https://...",
+    "isSuspended": false,
+    "isFollowingByMe": true
+  }
+}
+```
+
+### Suspended / Inactive Author Payload
+
+```json
+{
+  "author": {
+    "id": "49b3ea46-b77f-49a6-b1a4-59ced168ac4b",
+    "username": "",
+    "fullname": "Suspended User",
+    "profileImageUrl": null,
+    "isSuspended": true,
+    "isFollowingByMe": false
+  }
+}
+```
+
+> **Backward Compatibility:** Strictly additive (`isSuspended` boolean) for active users. Existing clients reading `author.fullname` will automatically display `"Suspended User"` for suspended accounts, while updated clients can check `author.isSuspended` (or empty `username`) to render a placeholder icon and disable profile links/follow actions.
+
+---
+
+## File Manifest
+
+| Status       | File Path                                                     | Summary of Changes                                                                                                                       |
+| :----------- | :------------------------------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------- |
+| **Added**    | `src/shared/utils/author-masking.ts`                          | Centralized status check and public author anonymization helpers                                                                         |
+| **Modified** | `src/modules/posts/services/post-query.service.ts`            | Masked authors and hydrated mentions across `getPost`, `getPosts`, `getMentionsByPosts`, and aligned `getMyPosts`                        |
+| **Modified** | `src/modules/articles/services/article-query.service.ts`      | Masked authors and hydrated mentions across `getArticleByCondition`, `getArticles`, `getMentionsByArticles`, and aligned `getMyArticles` |
+| **Modified** | `src/modules/interactions/repositories/comment.repository.ts` | Masked comment and reply authors across `getTopLevelComments`, `getCommentReplies`, and `findCommentById`                                |
+
+---
+
+## Verification
+
+- [x] `npm run lint` passes with zero ESLint errors or warnings.
+- [x] `npm run build` (`tsc && tsc-alias`) compiles cleanly with zero TypeScript errors.
+- [x] Verified suspended account content remains visible in Posts, Articles, and Comments while returning `fullname: "Suspended User"`, `username: ""`, `profileImageUrl: null`, `isSuspended: true`, and `isFollowingByMe: false`.
+
 ## Related
 
 - [Writespace Engineering Documentation](README.md)
