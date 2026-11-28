@@ -426,6 +426,7 @@ class PostQueryService {
           // Common content fields are owned by content_items.
           authorId: contentItems.authorId,
           status: contentItems.status,
+          moderationStatus: contentItems.moderationStatus,
           scheduledAt: contentItems.scheduledAt,
           publishDate: contentItems.publishDate,
           viewCount: contentItems.viewCount,
@@ -460,8 +461,12 @@ class PostQueryService {
     const isOwner =
       requesterId !== undefined && requesterId === row.post.authorId;
 
-    // Never expose an unpublished Post to anyone other than its owner.
-    if (!isOwner && row.post.status !== "published") {
+    // Never expose an unpublished or admin-removed Post to public viewers.
+    if (
+      !isOwner &&
+      (row.post.status !== "published" ||
+        row.post.moderationStatus !== "visible")
+    ) {
       throw new AppError(HTTP_STATUS.NOT_FOUND, "Post not found");
     }
 
@@ -572,6 +577,7 @@ class PostQueryService {
     const conditions: SQL<unknown>[] = [
       eq(contentItems.contentType, "post"),
       eq(contentItems.status, "published"),
+      eq(contentItems.moderationStatus, "visible"),
       isNotNull(contentItems.publishDate),
     ];
 
