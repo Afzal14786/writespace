@@ -19,21 +19,22 @@ import { AppError } from "@shared/utils/app.error";
 import {
   users,
   follows,
+  articles,
   comments,
   contentItems,
   commentReactions,
   contentReactions,
   contentMentions,
   notificationGroups,
-} from "../../../db/schema";
+} from "@db/schema";
 
-import type { ReactionType } from "../../../db/schema/content-reactions";
+import type { ReactionType } from "@db/schema/content-reactions";
 import {
   notifications,
   type NewNotification,
   type Notification,
   type NotificationStatus,
-} from "../../../db/schema/notifications";
+} from "@db/schema/notifications";
 
 export interface NotificationInboxCursor {
   createdAt: string;
@@ -273,6 +274,7 @@ export class NotificationRepository {
         parentCommentId: comments.parentCommentId,
         recipientUserId: contentItems.authorId,
         contentStatus: contentItems.status,
+        contentType: contentItems.contentType,
       })
       .from(comments)
       .innerJoin(contentItems, eq(comments.contentItemId, contentItems.id))
@@ -346,6 +348,7 @@ export class NotificationRepository {
         contentAuthorId: contentItems.authorId,
         recipientUserId: contentMentions.mentionedUserId,
         contentStatus: contentItems.status,
+        contentType: contentItems.contentType,
       })
       .from(contentMentions)
       .innerJoin(
@@ -846,6 +849,45 @@ export class NotificationRepository {
       );
 
     return Number(result?.count ?? 0);
+  }
+
+  /**
+   * Batch-load visible comment snippets and parent contentItemIds for inbox hydration.
+   */
+  public async findCommentSummariesByIds(commentIds: string[]) {
+    if (commentIds.length === 0) {
+      return [];
+    }
+
+    return db
+      .select({
+        id: comments.id,
+        content: comments.content,
+        contentItemId: comments.contentItemId,
+        moderationStatus: comments.moderationStatus,
+      })
+      .from(comments)
+      .where(inArray(comments.id, commentIds));
+  }
+
+  /**
+   * Batch-load content subtype and article metadata (slug/title) for inbox hydration.
+   */
+  public async findContentTargetSummariesByIds(contentItemIds: string[]) {
+    if (contentItemIds.length === 0) {
+      return [];
+    }
+
+    return db
+      .select({
+        id: contentItems.id,
+        contentType: contentItems.contentType,
+        articleSlug: articles.slug,
+        articleTitle: articles.title,
+      })
+      .from(contentItems)
+      .leftJoin(articles, eq(articles.id, contentItems.id))
+      .where(inArray(contentItems.id, contentItemIds));
   }
 
   /**
