@@ -1,6 +1,9 @@
 import {
+  EMAIL_THEME,
   baseEmailLayout,
   emailButton,
+  emailCallout,
+  emailKicker,
   escapeHtml,
   safeEmailUrl,
 } from "./layout";
@@ -9,75 +12,61 @@ export const passwordUpdateTemplate = (data: {
   username: string;
   contactSupportLink: string;
 }) => {
-  const username = escapeHtml(data.username.trim() || "there");
+  const rawUsername = data.username.trim() || "there";
+  const username = escapeHtml(rawUsername);
   const supportLink = safeEmailUrl(data.contactSupportLink);
 
   const htmlContent = `
-    <p style="
-      margin: 0 0 12px;
-      color: #897AF0;
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 1.5px;
-      text-transform: uppercase;
-    ">
-      Account update
-    </p>
+    ${emailKicker("Account update", "accent")}
 
     <h1 style="
-      margin: 0 0 18px;
-      color: #191638;
-      font-family: Georgia, 'Times New Roman', serif;
-      font-size: 27px;
-      line-height: 1.3;
+      margin: 0 0 14px;
+      color: ${EMAIL_THEME.ink};
+      font-family: ${EMAIL_THEME.fontSans};
+      font-size: 24px;
+      font-weight: 600;
+      line-height: 1.25;
+      letter-spacing: -0.03em;
     ">
-      Your password was updated.
+      Your password was updated
     </h1>
 
-    <p style="margin: 0 0 16px; color: #4E4A61;">
+    <p style="margin: 0 0 14px; color: ${EMAIL_THEME.secondary};">
       Hi ${username},
     </p>
 
-    <p style="margin: 0; color: #4E4A61;">
-      The password for your Writespace account was successfully changed.
+    <p style="margin: 0; color: ${EMAIL_THEME.secondary};">
+      This is a confirmation that the password for your Writespace account was
+      successfully changed.
     </p>
 
-    <div style="
-      margin-top: 24px;
-      padding: 16px 18px;
-      background-color: #F8F6F1;
-      border-left: 3px solid #FF765E;
-      border-radius: 4px;
-    ">
-      <p style="
-        margin: 0;
-        color: #4E4A61;
-        font-size: 13px;
-        line-height: 1.7;
-      ">
-        If you didn't make this change, contact support immediately
-        to secure your account.
-      </p>
-    </div>
+    ${emailCallout(
+      "Didn't make this change? Contact support immediately and review your active sessions to secure your account.",
+      "danger",
+    )}
 
-    ${emailButton(supportLink, "Contact Support")}
+    ${emailButton(supportLink, "Contact Support", "secondary")}
   `;
 
   const textContent = [
-    "Your password was updated.",
+    "Your password was updated",
     "",
-    `Hi ${data.username.trim() || "there"},`,
+    `Hi ${rawUsername},`,
     "",
     "The password for your Writespace account was successfully changed.",
     "",
     "If you didn't make this change, contact support immediately to secure your account:",
     supportLink,
     "",
-    "Ideas Beyond the Scroll",
+    "Writespace — Ideas Beyond the Scroll",
   ].join("\n");
 
   return {
-    html: baseEmailLayout(htmlContent, "Password Updated - Writespace"),
+    html: baseEmailLayout(
+      htmlContent,
+      "Password Updated — Writespace",
+      "Your Writespace account password was successfully updated.",
+    ),
     text: textContent,
   };
 };
