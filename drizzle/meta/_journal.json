@@ -36,6 +36,13 @@
       "when": 1795885201119,
       "tag": "0004_first_butterfly",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795896293100,
+      "tag": "0005_sad_frightful_four",
+      "breakpoints": true
     }
   ]
 }
