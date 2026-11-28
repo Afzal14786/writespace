@@ -6,6 +6,11 @@ import { loginAlertTemplate } from "./templates/login-alert";
 import { passwordUpdateTemplate } from "./templates/password-update";
 import { profileUpdateTemplate } from "./templates/profile-update";
 import { otpVerifyTemplate } from "./templates/otp-verify";
+import {
+  appealApprovedTemplate,
+  appealOtpTemplate,
+  appealRejectedTemplate,
+} from "./templates/appeal-decision";
 
 /**
  * Legacy email facade retained for existing authentication and user flows.
@@ -36,6 +41,25 @@ interface INotificationService {
   sendProfileUpdateEmail(to: string, username: string): Promise<void>;
 
   sendOtpEmail(to: string, otp: string): Promise<void>;
+
+  sendAppealOtpEmail(
+    to: string,
+    recipientName: string,
+    otp: string,
+    expiresMinutes: number,
+  ): Promise<void>;
+
+  sendAppealApprovedEmail(
+    to: string,
+    recipientName: string,
+    reviewNote?: string | null,
+  ): Promise<void>;
+
+  sendAppealRejectedEmail(
+    to: string,
+    recipientName: string,
+    reviewNote?: string | null,
+  ): Promise<void>;
 }
 
 class NotificationService implements INotificationService {
@@ -158,6 +182,70 @@ class NotificationService implements INotificationService {
         removeOnFail: true,
       },
     );
+  }
+
+  public async sendAppealOtpEmail(
+    to: string,
+    recipientName: string,
+    otp: string,
+    expiresMinutes: number,
+  ): Promise<void> {
+    const { html, text } = appealOtpTemplate({
+      recipientName,
+      otp,
+      expiresMinutes,
+    });
+
+    await addEmailJob(
+      {
+        to,
+        subject: "Verify Your Writespace Account Appeal",
+        html,
+        text,
+      },
+      {
+        // Short-lived OTP secret; discard permanently failed jobs.
+        removeOnFail: true,
+      },
+    );
+  }
+
+  public async sendAppealApprovedEmail(
+    to: string,
+    recipientName: string,
+    reviewNote?: string | null,
+  ): Promise<void> {
+    const loginLink = `${process.env.CLIENT_URL || "https://writespace-app.netlify.app"}/login`;
+    const { html, text } = appealApprovedTemplate({
+      recipientName,
+      reviewNote,
+      loginLink,
+    });
+
+    await addEmailJob({
+      to,
+      subject: "Your Writespace Account Has Been Restored",
+      html,
+      text,
+    });
+  }
+
+  public async sendAppealRejectedEmail(
+    to: string,
+    recipientName: string,
+    reviewNote?: string | null,
+  ): Promise<void> {
+    const { html, text } = appealRejectedTemplate({
+      recipientName,
+      reviewNote,
+    });
+
+    await addEmailJob({
+      to,
+      subject: "Update on Your Writespace Account Appeal",
+      html,
+      text,
+    });
   }
 }
 
