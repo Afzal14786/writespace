@@ -55,6 +55,10 @@ export class UserService {
     Reflect.deleteProperty(publicFields, "lockUntil");
     Reflect.deleteProperty(publicFields, "googleAuth");
     Reflect.deleteProperty(publicFields, "githubAuth");
+    Reflect.deleteProperty(publicFields, "statusReason");
+    Reflect.deleteProperty(publicFields, "statusUpdatedAt");
+    Reflect.deleteProperty(publicFields, "statusUpdatedBy");
+    Reflect.deleteProperty(publicFields, "suspendedUntil");
 
     return publicFields as PublicUser;
   }
