@@ -47,7 +47,7 @@ export const listAdminUsersQuerySchema = z.object({
     .max(120, "Search query cannot exceed 120 characters")
     .transform((value) => (value.length > 0 ? value : undefined))
     .optional(),
-  status: z.enum(["active", "suspended", "banned"]).optional(),
+  status: z.enum(["active", "suspended", "banned", "deleted"]).optional(),
   role: z.enum(["user", "admin"]).optional(),
   sort: z
     .enum(["newest", "oldest", "followers", "posts"])
