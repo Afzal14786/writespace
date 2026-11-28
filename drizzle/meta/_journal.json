@@ -22,6 +22,20 @@
       "when": 1795334905194,
       "tag": "0002_chilly_calypso",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795882508219,
+      "tag": "0003_slow_mandrill",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795885201119,
+      "tag": "0004_first_butterfly",
+      "breakpoints": true
     }
   ]
 }
