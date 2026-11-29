@@ -5,6 +5,7 @@ import {
   eq,
   gt,
   ilike,
+  inArray,
   isNull,
   ne,
   or,
