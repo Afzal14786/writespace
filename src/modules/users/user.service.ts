@@ -19,6 +19,7 @@ import { authChallenges } from "@db/schema/auth-challenges";
 import type { DeleteOwnAccountInput } from "./dtos/delete-account.dto";
 import { db } from "../../db";
 import { users, type User } from "@db/schema/users";
+import { contentItems } from "@db/schema";
 import { follows } from "@db/schema/follows";
 import { authIdentities } from "@db/schema/auth-identities";
 import { authService } from "../auth/auth.service";
@@ -26,7 +27,11 @@ import type { UpdatePasswordInput } from "./dtos/update-password.dto";
 import { AppError } from "@shared/utils/app.error";
 import { HTTP_STATUS } from "@shared/constants/http-codes";
 import type { UpdateProfileDto } from "./dtos/update-profile.dto";
-import type { PublicUser, PublicProfile } from "./interface/user.interface";
+import type {
+  PublicUser,
+  PublicProfile,
+  StudioContentCounts,
+} from "./interface/user.interface";
 import { addMediaCleanupJob } from "@shared/queues/media.queue";
 import logger from "@config/logger";
 
@@ -973,6 +978,66 @@ export class UserService {
         error,
       });
     }
+  }
+
+  /**
+   * Returns exact Creator Studio counts grouped by lifecycle status
+   * (`draft`, `scheduled`, `published`) and content type (`article`, `post`).
+   *
+   * Uses a single `GROUP BY` aggregate query rather than deriving counts from
+   * cursor-paginated list responses so tab badges remain exact beyond page 1.
+   */
+  public static async getMyStudioCounts(
+    userId: string,
+  ): Promise<StudioContentCounts> {
+    const rows = await db
+      .select({
+        status: contentItems.status,
+        contentType: contentItems.contentType,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(contentItems)
+      .where(
+        and(
+          eq(contentItems.authorId, userId),
+          inArray(contentItems.status, ["draft", "scheduled", "published"]),
+        ),
+      )
+      .groupBy(contentItems.status, contentItems.contentType);
+
+    // Pre-seed every status bucket with zeros so the API contract is always
+    // complete even when an author has no items in a given status or type.
+    const byStatus: StudioContentCounts["byStatus"] = {
+      draft: { all: 0, article: 0, post: 0 },
+      scheduled: { all: 0, article: 0, post: 0 },
+      published: { all: 0, article: 0, post: 0 },
+    };
+
+    let total = 0;
+
+    for (const row of rows) {
+      if (
+        row.status !== "draft" &&
+        row.status !== "scheduled" &&
+        row.status !== "published"
+      ) {
+        continue;
+      }
+
+      const bucket = byStatus[row.status];
+      const count = Number(row.count) || 0;
+
+      if (row.contentType === "article") {
+        bucket.article += count;
+      } else if (row.contentType === "post") {
+        bucket.post += count;
+      }
+
+      bucket.all += count;
+      total += count;
+    }
+
+    return { byStatus, total };
   }
 
   /**

@@ -111,6 +111,43 @@ const mandatorySecurityPolicy: NotificationEventPolicy = {
 };
 
 /**
+ * Publishing alerts for the author's own scheduled Posts and Articles.
+ *
+ * In-app inbox and Socket.IO realtime delivery are enabled by default and
+ * remain user-configurable under the "content" preference category.
+ * Email delivery is explicitly disabled so scheduled publishing stays quiet
+ * and never triggers transactional emails.
+ */
+const scheduledContentPublishedPolicy: NotificationEventPolicy = {
+  category: "content",
+  priority: "normal",
+  classification: "optional",
+
+  channels: {
+    in_app: {
+      permitted: true,
+      available: true,
+      enabledByDefault: true,
+      preferenceControlled: true,
+    },
+
+    email: {
+      permitted: false,
+      available: false,
+      enabledByDefault: false,
+      preferenceControlled: false,
+    },
+
+    browser_push: {
+      permitted: false,
+      available: false,
+      enabledByDefault: false,
+      preferenceControlled: false,
+    },
+  },
+};
+
+/**
  * Version-controlled policy registry.
  *
  * Only events that currently produce user-facing notifications are listed.
@@ -124,6 +161,7 @@ const notificationPolicyRegistry: Partial<
   "comment.created": socialActivityPolicy,
   "comment.replied": socialActivityPolicy,
   "mention.created": socialActivityPolicy,
+  "content.scheduled_published": scheduledContentPublishedPolicy,
 
   "auth.security_alert": mandatorySecurityPolicy,
 };

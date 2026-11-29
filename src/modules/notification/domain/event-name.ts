@@ -16,6 +16,7 @@ export const DOMAIN_EVENT_NAMES = [
   "comment.created",
   "comment.replied",
   "mention.created",
+  "content.scheduled_published",
   "auth.security_alert",
 ] as const;
 

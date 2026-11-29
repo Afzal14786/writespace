@@ -379,6 +379,38 @@ export class UserController {
   }
 
   /**
+   * GET /api/v1/users/me/studio-counts
+   *
+   * Returns exact Draft, Scheduled, and Published counts (broken down by
+   * Articles and Posts) for the authenticated author's Creator Studio.
+   */
+  public static async getMyStudioCounts(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      if (!req.user?.id) {
+        throw new AppError(
+          HTTP_STATUS.UNAUTHORIZED,
+          "Session expired or invalid.",
+        );
+      }
+
+      const counts = await UserService.getMyStudioCounts(req.user.id);
+
+      new ApiResponse(
+        res,
+        HTTP_STATUS.OK,
+        "Studio counts retrieved successfully",
+        counts,
+      ).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
    * GET /api/v1/users/og/:username
    *
    * Dynamically generates and returns a 1200x630 PNG Open Graph card.

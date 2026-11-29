@@ -63,7 +63,8 @@ export interface NotificationProcessResult {
 
 interface InboxNotificationInput {
   recipientUserId: string;
-  actorUserId: string;
+  // Nullable for system-initiated notifications (e.g. automated scheduled publishing).
+  actorUserId: string | null;
   notificationType: string;
   title: string;
   body: string;
@@ -859,6 +860,50 @@ export class NotificationProcessorService {
           presentationData: {
             contentItemId: payload.contentItemId,
             contentType: mentionContext.contentType,
+          },
+          resourceType: "content_item",
+          resourceId: payload.contentItemId,
+          actionType: "open_resource",
+        });
+      }
+
+      case "content.scheduled_published": {
+        const payload = this.parsePayload(
+          "content.scheduled_published",
+          event.eventVersion,
+          event.payload,
+        );
+
+        // Verify the content item still exists and belongs to the expected author
+        // before creating an inbox entry (guards against immediate post-publish deletes).
+        const contentDetails =
+          await notificationRepository.findContentItemDetails(
+            transaction,
+            payload.contentItemId,
+          );
+
+        if (!contentDetails || contentDetails.authorId !== payload.authorId) {
+          return null;
+        }
+
+        const isArticle = contentDetails.contentType === "article";
+
+        // Leave actorUserId null because publication is system-triggered by the
+        // scheduler rather than performed by another user; resourceType/resourceId
+        // allow inbox hydration to attach the live Post ID or Article slug.
+        return this.createInboxNotification(event, {
+          recipientUserId: payload.authorId,
+          actorUserId: null,
+          notificationType: "SCHEDULED_CONTENT_PUBLISHED",
+          title: isArticle
+            ? "Your scheduled article is now live"
+            : "Your scheduled post is now live",
+          body: isArticle
+            ? "Your scheduled article was published automatically."
+            : "Your scheduled post was published automatically.",
+          presentationData: {
+            contentItemId: payload.contentItemId,
+            contentType: contentDetails.contentType,
           },
           resourceType: "content_item",
           resourceId: payload.contentItemId,
