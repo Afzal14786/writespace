@@ -83,6 +83,13 @@ router.get("/search", authenticate, UserController.searchUsers);
 router.get("/me", authenticate, UserController.getMe);
 
 /**
+ * @route   GET /api/v1/users/me/studio-counts
+ * @desc    Get exact Creator Studio counts across drafts, scheduled, and published items
+ * @access  Private
+ */
+router.get("/me/studio-counts", authenticate, UserController.getMyStudioCounts);
+
+/**
  * @route   PUT /api/v1/users/me/password
  * @desc    Change the authenticated user's password
  * @access  Private
