@@ -36,3 +36,26 @@ export type PublicProfile = Pick<
   | "totalFollowing"
   | "createdAt"
 >;
+
+/**
+ * Exact item counts for a single Studio status bucket (`draft`, `scheduled`,
+ * or `published`), broken down by content type so both status tabs and
+ * `All | Articles | Posts` filter pills stay accurate across pagination.
+ */
+export interface StudioStatusTypeCounts {
+  all: number;
+  article: number;
+  post: number;
+}
+
+/**
+ * Aggregated Creator Studio counts for the authenticated author.
+ */
+export interface StudioContentCounts {
+  byStatus: {
+    draft: StudioStatusTypeCounts;
+    scheduled: StudioStatusTypeCounts;
+    published: StudioStatusTypeCounts;
+  };
+  total: number;
+}
