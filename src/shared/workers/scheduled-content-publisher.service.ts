@@ -81,6 +81,33 @@ class ScheduledContentPublisherService {
       const publishedIds = updatedItems.map((item) => item.id);
       const itemById = new Map(updatedItems.map((item) => [item.id, item]));
 
+      /*
+       * Emit one transactional outbox event per published item so the author
+       * receives an in-app + realtime notification (never email via central policy).
+       * Recording inside this transaction guarantees atomicity: if publishing rolls
+       * back, no notification event is persisted.
+       */
+      for (const item of updatedItems) {
+        await eventPublisherService.recordInTransaction(tx, {
+          eventName: "content.scheduled_published",
+          eventVersion: 1,
+          producer:
+            item.contentType === "article"
+              ? "articles.commands"
+              : "posts.commands",
+          aggregate: {
+            type: "content_item",
+            id: item.id,
+          },
+          actorId: item.authorId,
+          payload: {
+            contentItemId: item.id,
+            authorId: item.authorId,
+            contentType: item.contentType,
+          },
+        });
+      }
+
       const mentionRows = await tx
         .select({
           contentItemId: contentMentions.contentItemId,
