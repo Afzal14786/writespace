@@ -802,52 +802,6 @@ Migration `drizzle/0005_sad_frightful_four.sql` (with snapshot `drizzle/meta/000
 
 ---
 
-## [2026-11-29] — Scheduled Publish In-App Notifications & Creator Studio Counts
-
-### Added
-
-#### 1. Real-Time In-App Notifications for Scheduled Publishing (No Email)
-
-- **Domain Event & Schema Contract**:
-  - Registered `content.scheduled_published` in `DOMAIN_EVENT_NAMES` (`src/modules/notification/domain/event-name.ts`).
-  - Defined v1 Zod payload validation via `scheduledContentPublishedEventPayloadSchema` (`contentItemId`, `authorId`, `contentType`) in `src/modules/notification/events/event.schemas.ts` and registered it in `eventRegistry` (`src/modules/notification/events/event.registry.ts`).
-- **In-App-Only Notification Policy**:
-  - Added `scheduledContentPublishedPolicy` under the `content` category (`priority: "normal"`, `classification: "optional"`) in `src/modules/notification/domain/notification-policy.registry.ts`.
-  - Enabled `in_app` (default on, user preference-controlled) and explicitly disabled `email` and `browser_push` so automated scheduled publishing delivers live inbox + Socket.IO alerts without sending transactional emails.
-- **Notification Processor Handling**:
-  - Implemented the `content.scheduled_published` handler in `NotificationProcessorService.buildNotification()` (`src/modules/notification/services/notification-processor.service.ts`).
-  - Validates that the target `content_items` record still exists and belongs to `payload.authorId` before creating a `SCHEDULED_CONTENT_PUBLISHED` inbox record and queuing Socket.IO `realtime` delivery.
-- **Transactional Outbox Emission**:
-  - Updated `ScheduledContentPublisherService.publishDueBatch()` (`src/shared/workers/scheduled-content-publisher.service.ts`) to record a `content.scheduled_published` outbox event inside the same PostgreSQL transaction that transitions due scheduled Posts and Articles to `published`, guaranteeing atomic delivery with no duplicate or orphaned notifications.
-
-#### 2. Creator Studio Aggregate Counts Endpoint
-
-- **API Endpoint**: Added `GET /api/v1/users/me/studio-counts` (authenticated) in `src/modules/users/user.routes.ts` and `UserController.getMyStudioCounts` in `src/modules/users/user.controller.ts`.
-- **Aggregate Query Service**: Added `UserService.getMyStudioCounts(userId)` (`src/modules/users/user.service.ts`) executing a single `GROUP BY status, content_type` query on `content_items` to return exact `draft`, `scheduled`, and `published` totals broken down by `all`, `article`, and `post`, independent of cursor pagination.
-- **Type Contracts**: Added `StudioStatusTypeCounts` and `StudioContentCounts` interfaces in `src/modules/users/interface/user.interface.ts`.
-
-### Changed
-
-- **Nullable System Notification Actors**: Updated `InboxNotificationInput.actorUserId` in `src/modules/notification/services/notification-processor.service.ts` to accept `string | null` so system-initiated notifications (such as automated scheduled publishing) align with the nullable `notifications.actor_user_id` column instead of attributing the event to an external user.
-
-### API Summary
-
-| Method | Endpoint                         | Access                   | Description                                                                                                                    |
-| :----- | :------------------------------- | :----------------------- | :----------------------------------------------------------------------------------------------------------------------------- |
-| `GET`  | `/api/v1/users/me/studio-counts` | Private (`authenticate`) | Returns exact Creator Studio counts grouped by status (`draft`, `scheduled`, `published`) and type (`all`, `article`, `post`). |
-
-### Modified Files
-
-- `src/modules/notification/domain/event-name.ts`
-- `src/modules/notification/domain/notification-policy.registry.ts`
-- `src/modules/notification/events/event.registry.ts`
-- `src/modules/notification/events/event.schemas.ts`
-- `src/modules/notification/services/notification-processor.service.ts`
-- `src/modules/users/interface/user.interface.ts`
-- `src/modules/users/user.controller.ts`
-- `src/modules/users/user.routes.ts`
-- `src/modules/users/user.service.ts`
-- `src/shared/workers/scheduled-content-publisher.service.ts`
 ## [Unreleased] - 2026-11-28
 
 ### Added
@@ -1428,13 +1382,61 @@ Migration `drizzle/0005_sad_frightful_four.sql` (with snapshot `drizzle/meta/000
 | `src/modules/notification/templates/account-deletion.ts` | HTML/text templates for account deletion OTP and confirmation emails               |
 | `src/modules/users/dtos/delete-account.dto.ts`           | Zod request schema (`deleteOwnAccountSchema`) for self-deletion                    |
 
----
 
 ## Verification
 
 - [x] `npm run lint` passes with zero ESLint errors or warnings.
 - [x] `npm run build` (`tsc && tsc-alias`) compiles cleanly with zero TypeScript errors.
 - [x] Verified suspended account content remains visible in Posts, Articles, and Comments while returning `fullname: "Suspended User"`, `username: ""`, `profileImageUrl: null`, `isSuspended: true`, and `isFollowingByMe: false`.
+
+---
+
+## [2026-11-29] — Scheduled Publish In-App Notifications & Creator Studio Counts
+
+### Added
+
+#### 1. Real-Time In-App Notifications for Scheduled Publishing (No Email)
+
+- **Domain Event & Schema Contract**:
+  - Registered `content.scheduled_published` in `DOMAIN_EVENT_NAMES` (`src/modules/notification/domain/event-name.ts`).
+  - Defined v1 Zod payload validation via `scheduledContentPublishedEventPayloadSchema` (`contentItemId`, `authorId`, `contentType`) in `src/modules/notification/events/event.schemas.ts` and registered it in `eventRegistry` (`src/modules/notification/events/event.registry.ts`).
+- **In-App-Only Notification Policy**:
+  - Added `scheduledContentPublishedPolicy` under the `content` category (`priority: "normal"`, `classification: "optional"`) in `src/modules/notification/domain/notification-policy.registry.ts`.
+  - Enabled `in_app` (default on, user preference-controlled) and explicitly disabled `email` and `browser_push` so automated scheduled publishing delivers live inbox + Socket.IO alerts without sending transactional emails.
+- **Notification Processor Handling**:
+  - Implemented the `content.scheduled_published` handler in `NotificationProcessorService.buildNotification()` (`src/modules/notification/services/notification-processor.service.ts`).
+  - Validates that the target `content_items` record still exists and belongs to `payload.authorId` before creating a `SCHEDULED_CONTENT_PUBLISHED` inbox record and queuing Socket.IO `realtime` delivery.
+- **Transactional Outbox Emission**:
+  - Updated `ScheduledContentPublisherService.publishDueBatch()` (`src/shared/workers/scheduled-content-publisher.service.ts`) to record a `content.scheduled_published` outbox event inside the same PostgreSQL transaction that transitions due scheduled Posts and Articles to `published`, guaranteeing atomic delivery with no duplicate or orphaned notifications.
+
+#### 2. Creator Studio Aggregate Counts Endpoint
+
+- **API Endpoint**: Added `GET /api/v1/users/me/studio-counts` (authenticated) in `src/modules/users/user.routes.ts` and `UserController.getMyStudioCounts` in `src/modules/users/user.controller.ts`.
+- **Aggregate Query Service**: Added `UserService.getMyStudioCounts(userId)` (`src/modules/users/user.service.ts`) executing a single `GROUP BY status, content_type` query on `content_items` to return exact `draft`, `scheduled`, and `published` totals broken down by `all`, `article`, and `post`, independent of cursor pagination.
+- **Type Contracts**: Added `StudioStatusTypeCounts` and `StudioContentCounts` interfaces in `src/modules/users/interface/user.interface.ts`.
+
+### Changed
+
+- **Nullable System Notification Actors**: Updated `InboxNotificationInput.actorUserId` in `src/modules/notification/services/notification-processor.service.ts` to accept `string | null` so system-initiated notifications (such as automated scheduled publishing) align with the nullable `notifications.actor_user_id` column instead of attributing the event to an external user.
+
+### API Summary
+
+| Method | Endpoint                         | Access                   | Description                                                                                                                    |
+| :----- | :------------------------------- | :----------------------- | :----------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/api/v1/users/me/studio-counts` | Private (`authenticate`) | Returns exact Creator Studio counts grouped by status (`draft`, `scheduled`, `published`) and type (`all`, `article`, `post`). |
+
+### Modified Files
+
+- `src/modules/notification/domain/event-name.ts`
+- `src/modules/notification/domain/notification-policy.registry.ts`
+- `src/modules/notification/events/event.registry.ts`
+- `src/modules/notification/events/event.schemas.ts`
+- `src/modules/notification/services/notification-processor.service.ts`
+- `src/modules/users/interface/user.interface.ts`
+- `src/modules/users/user.controller.ts`
+- `src/modules/users/user.routes.ts`
+- `src/modules/users/user.service.ts`
+- `src/shared/workers/scheduled-content-publisher.service.ts`
 
 ## Verification
 
