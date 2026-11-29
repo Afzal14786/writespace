@@ -86,6 +86,19 @@ export const mentionCreatedEventPayloadSchema = z.strictObject({
   mentionedUserId: uuidSchema,
 });
 
+/**
+ * Payload contract for `content.scheduled_published` (v1).
+ *
+ * Intentionally carries only immutable identifiers and content subtype;
+ * the notification consumer reloads current item state from PostgreSQL
+ * to avoid acting on stale or deleted content.
+ */
+export const scheduledContentPublishedEventPayloadSchema = z.object({
+  contentItemId: z.string().uuid(),
+  authorId: z.string().uuid(),
+  contentType: z.enum(["post", "article"]),
+});
+
 export type MentionCreatedEventPayload = z.infer<
   typeof mentionCreatedEventPayloadSchema
 >;
