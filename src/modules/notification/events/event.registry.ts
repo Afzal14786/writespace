@@ -14,6 +14,7 @@ import {
   reactionEventPayloadSchema,
   saveEventPayloadSchema,
   shareEventPayloadSchema,
+  scheduledContentPublishedEventPayloadSchema,
 } from "./event.schemas";
 
 /**
@@ -88,6 +89,11 @@ export const eventRegistry = {
   "auth.security_alert": {
     version: 1,
     payloadSchema: authSecurityAlertEventPayloadSchema,
+  },
+  // Triggered when the background scheduler transitions a scheduled item to published.
+  "content.scheduled_published": {
+    version: 1,
+    payloadSchema: scheduledContentPublishedEventPayloadSchema,
   },
 } satisfies Record<DomainEventName, EventDefinition>;
 
