@@ -58,6 +58,17 @@ export const comments = pgTable(
       .notNull()
       .default("visible"),
 
+    /** Admin-supplied reason when a comment is removed or hidden by moderation. */
+    moderationReason: text("moderation_reason"),
+
+    /** Timestamp of the most recent moderation change on this comment. */
+    moderatedAt: timestamp("moderated_at", { withTimezone: true }),
+
+    /** Administrator who last moderated this comment. */
+    moderatedBy: uuid("moderated_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+
     // Counts are denormalized and must be changed in the same transaction
     // as the corresponding reaction/reply insert or delete.
     reactionCount: integer("reaction_count").default(0).notNull(),

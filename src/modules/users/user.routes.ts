@@ -12,6 +12,7 @@ import { parseFormDataJson } from "@shared/middlewares/parse-form-data.middlewar
 import { upload } from "@shared/middlewares/upload.middleware";
 import { UpdateProfileSchema } from "./dtos/update-profile.dto";
 import { updatePasswordSchema } from "./dtos/update-password.dto";
+import { deleteOwnAccountSchema } from "./dtos/delete-account.dto";
 
 const router = Router();
 
@@ -102,6 +103,29 @@ router.put(
 );
 
 /**
+ * @route   POST /api/v1/users/me/delete/request-otp
+ * @desc    Send a 6-digit verification code to confirm self-deletion
+ * @access  Private
+ */
+router.post(
+  "/me/delete/request-otp",
+  authenticate,
+  UserController.requestAccountDeletionOtp,
+);
+
+/**
+ * @route   POST /api/v1/users/me/delete
+ * @desc    Delete the authenticated user's own account (password or OTP verified)
+ * @access  Private
+ */
+router.post(
+  "/me/delete",
+  authenticate,
+  validate(deleteOwnAccountSchema),
+  UserController.deleteMe,
+);
+
+/**
  * @route   GET /api/v1/users/profile/:username
  * @desc    Get a user's public profile
  * @access  Public (optional auth populates isFollowingByMe)
@@ -139,13 +163,13 @@ router.put(
 
 /**
  * @route   DELETE /api/v1/users/:id
- * @desc    Suspend/Soft-delete account
- * @access  Private (Owner/Admin)
+ * @desc    Suspend account (admin-only legacy endpoint; prefer POST /api/v1/admin/users/:id/suspend)
+ * @access  Private (Admin)
  */
 router.delete(
   "/:id",
   authenticate,
-  authorize("admin", "user"),
+  authorize("admin"),
   UserController.deleteUser,
 );
 

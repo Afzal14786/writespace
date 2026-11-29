@@ -16,7 +16,10 @@ import type {
   ReactionTargetType,
 } from "./contracts/reaction.types";
 
-import type { FollowResult } from "./contracts/follow.types";
+import type {
+  FollowResult,
+  FollowListPageResult,
+} from "./contracts/follow.types";
 
 import type { SavedPostResult, SavedPostQuery } from "./contracts/save.types";
 
@@ -255,6 +258,24 @@ class InteractionsService {
 
   async isFollowing(followerId: string, followingId: string): Promise<boolean> {
     return followService.isFollowing(followerId, followingId);
+  }
+
+  async getFollowers(
+    userId: string,
+    limit: number = 20,
+    cursor?: string,
+    requesterId?: string,
+  ): Promise<FollowListPageResult> {
+    return followService.getFollowers(userId, limit, cursor, requesterId);
+  }
+
+  async getFollowing(
+    userId: string,
+    limit: number = 20,
+    cursor?: string,
+    requesterId?: string,
+  ): Promise<FollowListPageResult> {
+    return followService.getFollowing(userId, limit, cursor, requesterId);
   }
 
   // Saves

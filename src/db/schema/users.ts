@@ -1,4 +1,5 @@
 import {
+  type AnyPgColumn,
   bigint,
   boolean,
   integer,
@@ -14,6 +15,7 @@ export const userStatusEnum = pgEnum("user_status", [
   "active",
   "suspended",
   "banned",
+  "deleted",
 ]);
 
 /** Platform permission level; do not confuse this with content ownership. */
@@ -65,6 +67,15 @@ export const users = pgTable("users", {
 
   status: userStatusEnum("status").default("active").notNull(),
   role: userRoleEnum("role").default("user").notNull(),
+
+  // Admin moderation metadata; never expose in public responses.
+  statusReason: text("status_reason"),
+  statusUpdatedAt: timestamp("status_updated_at", { withTimezone: true }),
+  statusUpdatedBy: uuid("status_updated_by").references(
+    (): AnyPgColumn => users.id,
+    { onDelete: "set null" },
+  ),
+  suspendedUntil: timestamp("suspended_until", { withTimezone: true }),
 
   // Login protection metadata; never expose these fields publicly.
   loginAttempts: integer("login_attempts").default(0).notNull(),

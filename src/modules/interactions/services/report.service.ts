@@ -72,6 +72,7 @@ class ReportService {
           and(
             eq(contentItems.id, targetId),
             eq(contentItems.status, "published"),
+            eq(contentItems.moderationStatus, "visible"),
           ),
         )
         .limit(1);
@@ -99,6 +100,7 @@ class ReportService {
             eq(comments.id, targetId),
             eq(comments.moderationStatus, "visible"),
             eq(contentItems.status, "published"),
+            eq(contentItems.moderationStatus, "visible"),
           ),
         )
         .limit(1);

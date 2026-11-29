@@ -12,5 +12,8 @@ declare global {
       username?: string;
       [key: string]: unknown;
     }
+    interface Request {
+      requestId?: string;
+    }
   }
 }

@@ -16,6 +16,10 @@ import {
 
 import { AppError } from "@shared/utils/app.error";
 import { HTTP_STATUS } from "@shared/constants/http-codes";
+import {
+  maskPublicAuthor,
+  maskPublicAuthorWithFollow,
+} from "@shared/utils/author-masking";
 
 /** Allowed lifecycle status filters for author-owned Article queries (GET /articles/me). */
 export const ARTICLE_STATUS_FILTERS = [
@@ -44,6 +48,7 @@ export interface HydratedMention {
   username: string;
   fullname: (typeof users.$inferSelect)["fullname"];
   profileImageUrl: (typeof users.$inferSelect)["profileImageUrl"];
+  isSuspended: boolean;
 }
 
 type ArticleMentionLookup = Map<string, HydratedMention[]>;
@@ -343,11 +348,14 @@ class ArticleQueryService {
         username: users.username,
         fullname: users.fullname,
         profileImageUrl: users.profileImageUrl,
+        status: users.status,
       })
       .from(users)
       .where(inArray(users.id, [...allUserIds]));
 
-    const userById = new Map(rows.map((row) => [row.id, row]));
+    const userById = new Map(
+      rows.map(({ status, ...row }) => [row.id, maskPublicAuthor(row, status)]),
+    );
 
     for (const [postId, userIds] of idsByPost.entries()) {
       const hydrated: HydratedMention[] = [];
@@ -398,6 +406,7 @@ class ArticleQueryService {
           // Shared fields are read from content_items.
           authorId: contentItems.authorId,
           status: contentItems.status,
+          moderationStatus: contentItems.moderationStatus,
           scheduledAt: contentItems.scheduledAt,
           publishDate: contentItems.publishDate,
           viewCount: contentItems.viewCount,
@@ -415,6 +424,7 @@ class ArticleQueryService {
           fullname: users.fullname,
           profileImageUrl: users.profileImageUrl,
         },
+        authorStatus: users.status,
       })
       .from(contentItems)
       .innerJoin(articles, eq(articles.id, contentItems.id))
@@ -429,8 +439,12 @@ class ArticleQueryService {
     const isOwner =
       requesterId !== undefined && requesterId === row.article.authorId;
 
-    // Unpublished Articles are visible only to their owner.
-    if (!isOwner && row.article.status !== "published") {
+    // Unpublished or admin-removed Articles are hidden from public viewers.
+    if (
+      !isOwner &&
+      (row.article.status !== "published" ||
+        row.article.moderationStatus !== "visible")
+    ) {
       throw new AppError(HTTP_STATUS.NOT_FOUND, "Article not found");
     }
 
@@ -470,10 +484,11 @@ class ArticleQueryService {
       myReaction,
       isLikedByMe: myReaction === "like",
       isSavedByMe: savedArticleIds.has(article.id),
-      author: {
-        ...row.author,
-        isFollowingByMe: followedAuthorIds.has(article.authorId),
-      },
+      author: maskPublicAuthorWithFollow(
+        row.author,
+        row.authorStatus,
+        followedAuthorIds.has(article.authorId),
+      ),
     };
   }
 
@@ -574,11 +589,13 @@ class ArticleQueryService {
       authorUsername: users.username,
       authorFullname: users.fullname,
       authorProfileImage: users.profileImageUrl,
+      authorStatus: users.status,
     };
 
     const conditions: SQL<unknown>[] = [
       eq(contentItems.contentType, "article"),
       eq(contentItems.status, "published"),
+      eq(contentItems.moderationStatus, "visible"),
       isNotNull(contentItems.publishDate),
     ];
 
@@ -650,6 +667,7 @@ class ArticleQueryService {
         authorUsername,
         authorFullname,
         authorProfileImage,
+        authorStatus,
         ...article
       } = row;
 
@@ -673,13 +691,16 @@ class ArticleQueryService {
         isLikedByMe: myReaction === "like",
         isSavedByMe: savedArticleIds.has(article.id),
 
-        author: {
-          id: article.authorId,
-          username: authorUsername,
-          fullname: authorFullname,
-          profileImageUrl: authorProfileImage,
-          isFollowingByMe: followedAuthorIds.has(article.authorId),
-        },
+        author: maskPublicAuthorWithFollow(
+          {
+            id: article.authorId,
+            username: authorUsername,
+            fullname: authorFullname,
+            profileImageUrl: authorProfileImage,
+          },
+          authorStatus,
+          followedAuthorIds.has(article.authorId),
+        ),
       };
     });
 
@@ -837,6 +858,7 @@ class ArticleQueryService {
           username: authorUsername,
           fullname: authorFullname,
           profileImageUrl: authorProfileImage,
+          isSuspended: false,
           isFollowingByMe: false,
         },
       };
@@ -871,12 +893,14 @@ class ArticleQueryService {
         INNER JOIN ${contentItems} ON ${contentItems.id} = ${articles.id}
         WHERE ${contentItems.contentType} = 'article'
           AND ${contentItems.status} = 'published'
+          AND ${contentItems.moderationStatus} = 'visible'
         UNION ALL
         SELECT UNNEST(${posts.tags}) AS tag
         FROM ${posts}
         INNER JOIN ${contentItems} ON ${contentItems.id} = ${posts.id}
         WHERE ${contentItems.contentType} = 'post'
           AND ${contentItems.status} = 'published'
+          AND ${contentItems.moderationStatus} = 'visible'
       ) AS all_tags
       WHERE BTRIM(tag) <> ''
       GROUP BY tag

@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 
 import env from "./config/env";
+import { shutdownTelemetry, startTelemetry } from "./config/telemetry";
 import { client as redisClient, connectRedis } from "./config/redis";
 import { initializeNotificationSocketServer } from "./modules/notification/realtime/notification-socket.server";
 import { pool } from "./db";
@@ -106,6 +107,7 @@ async function startServer(): Promise<void> {
     }
 
     await closeResource("PostgreSQL pool", () => pool.end());
+    await closeResource("OpenTelemetry SDK", () => shutdownTelemetry());
 
     clearTimeout(forceExit);
 
@@ -116,6 +118,7 @@ async function startServer(): Promise<void> {
 
   try {
     logger.info("Starting WriteSpace server...");
+    startTelemetry();
 
     // Verify PostgreSQL connectivity.
     await pool.query("SELECT 1");

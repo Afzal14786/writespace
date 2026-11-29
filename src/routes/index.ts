@@ -13,6 +13,8 @@ import {
   waitlistRoutes,
   waitlistAdminRoutes,
 } from "@modules/waitlist/waitlist.routes";
+import { adminRoutes } from "@modules/admin/admin.routes";
+import { appealRoutes } from "@modules/admin/appeals.routes";
 
 const router = Router();
 
@@ -46,5 +48,7 @@ router.use("/interactions", interactionsRoutes);
 
 router.use("/waitlist", waitlistRoutes);
 router.use("/admin/waitlist", waitlistAdminRoutes);
+router.use("/admin", adminRoutes);
+router.use("/appeals", appealRoutes);
 
 export default router;

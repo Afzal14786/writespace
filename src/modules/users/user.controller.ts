@@ -7,6 +7,7 @@ import { generateProfileOgImage } from "@shared/utils/og-generator";
 import type { CloudinaryFilesMap } from "@shared/types/cloudinary-file";
 import type { UpdateProfileDto } from "./dtos/update-profile.dto";
 import type { UpdatePasswordInput } from "./dtos/update-password.dto";
+import type { DeleteOwnAccountInput } from "./dtos/delete-account.dto";
 import { followService } from "../interactions/services/follow.service";
 
 export class UserController {
@@ -153,6 +154,66 @@ export class UserController {
       );
 
       new ApiResponse(res, HTTP_STATUS.OK, result.message, null).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /api/v1/users/me/delete/request-otp
+   *
+   * Sends a 6-digit email OTP to verify account deletion.
+   */
+  public static async requestAccountDeletionOtp(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      if (!req.user?.id) {
+        throw new AppError(HTTP_STATUS.UNAUTHORIZED, "Authentication required");
+      }
+
+      const result = await UserService.requestAccountDeletionOtp(req.user.id);
+
+      new ApiResponse(res, HTTP_STATUS.OK, result.message, {
+        expiresMinutes: result.expiresMinutes,
+      }).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * POST /api/v1/users/me/delete
+   *
+   * Verifies username + password/OTP and deletes the authenticated user's account.
+   */
+  public static async deleteMe(
+    req: Request<Record<string, never>, unknown, DeleteOwnAccountInput>,
+    res: Response,
+    next: NextFunction,
+  ): Promise<void> {
+    try {
+      if (!req.user?.id) {
+        throw new AppError(HTTP_STATUS.UNAUTHORIZED, "Authentication required");
+      }
+
+      await UserService.deleteOwnAccount(req.user.id, req.body);
+
+      res.clearCookie("refreshToken", {
+        httpOnly: true,
+        sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+        secure: process.env.NODE_ENV === "production",
+        path: "/",
+      });
+
+      new ApiResponse(
+        res,
+        HTTP_STATUS.OK,
+        "Your account has been deleted. A confirmation email has been sent.",
+        null,
+      ).send();
     } catch (error) {
       next(error);
     }

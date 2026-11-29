@@ -8,6 +8,8 @@ import { db, type DatabaseTransaction } from "../../../db";
 import { eventPublisherService } from "@modules/notification/services/event-publisher.service";
 
 import type {
+  FollowCursor,
+  FollowListPageResult,
   FollowResult,
   FollowUserInput,
   UnfollowUserInput,
@@ -309,6 +311,144 @@ export class FollowService {
    */
   async isFollowing(followerId: string, followingId: string): Promise<boolean> {
     return followRepository.isFollowing(followerId, followingId);
+  }
+
+  /**
+   * Retrieve paginated active followers of a user.
+   */
+  async getFollowers(
+    targetUserId: string,
+    limit: number = 20,
+    cursor?: string,
+    requesterId?: string,
+  ): Promise<FollowListPageResult> {
+    this.validateLimit(limit);
+    await this.ensureTargetUserExists(targetUserId);
+
+    const parsedCursor = this.parseCursor(cursor);
+    const fetched = await followRepository.getFollowers(
+      targetUserId,
+      limit + 1,
+      parsedCursor,
+      requesterId,
+    );
+
+    const hasMore = fetched.length > limit;
+    const pageRows = fetched.slice(0, limit);
+    const lastRow = pageRows[pageRows.length - 1];
+
+    const nextCursor =
+      hasMore && lastRow
+        ? this.encodeCursor({
+            createdAt: lastRow.cursorCreatedAt,
+            id: lastRow.id,
+          })
+        : null;
+
+    return {
+      users: pageRows.map(
+        ({ cursorCreatedAt: _cursorCreatedAt, ...user }) => user,
+      ),
+      nextCursor,
+    };
+  }
+
+  /**
+   * Retrieve paginated active users that a user is following.
+   */
+  async getFollowing(
+    targetUserId: string,
+    limit: number = 20,
+    cursor?: string,
+    requesterId?: string,
+  ): Promise<FollowListPageResult> {
+    this.validateLimit(limit);
+    await this.ensureTargetUserExists(targetUserId);
+
+    const parsedCursor = this.parseCursor(cursor);
+    const fetched = await followRepository.getFollowing(
+      targetUserId,
+      limit + 1,
+      parsedCursor,
+      requesterId,
+    );
+
+    const hasMore = fetched.length > limit;
+    const pageRows = fetched.slice(0, limit);
+    const lastRow = pageRows[pageRows.length - 1];
+
+    const nextCursor =
+      hasMore && lastRow
+        ? this.encodeCursor({
+            createdAt: lastRow.cursorCreatedAt,
+            id: lastRow.id,
+          })
+        : null;
+
+    return {
+      users: pageRows.map(
+        ({ cursorCreatedAt: _cursorCreatedAt, ...user }) => user,
+      ),
+      nextCursor,
+    };
+  }
+
+  private validateLimit(limit: number): void {
+    if (!Number.isInteger(limit) || limit <= 0 || limit > 50) {
+      throw new AppError(
+        HTTP_STATUS.BAD_REQUEST,
+        "Limit must be an integer between 1 and 50",
+      );
+    }
+  }
+
+  private encodeCursor(cursor: FollowCursor): string {
+    return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+  }
+
+  private parseCursor(cursor?: string): FollowCursor | undefined {
+    if (!cursor) {
+      return undefined;
+    }
+
+    try {
+      if (cursor.length > 512) {
+        throw new Error("Cursor is too long");
+      }
+
+      const decoded = Buffer.from(cursor, "base64url").toString("utf8");
+      const parsed: unknown = JSON.parse(decoded);
+
+      if (
+        typeof parsed !== "object" ||
+        parsed === null ||
+        !("createdAt" in parsed) ||
+        !("id" in parsed)
+      ) {
+        throw new Error("Invalid cursor structure");
+      }
+
+      const { createdAt, id } = parsed;
+
+      const validTimestamp =
+        typeof createdAt === "string" &&
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(createdAt) &&
+        !Number.isNaN(Date.parse(createdAt));
+
+      const validId =
+        typeof id === "string" &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          id,
+        );
+
+      if (!validTimestamp || !validId) {
+        throw new Error("Invalid cursor values");
+      }
+
+      return { createdAt, id };
+    } catch {
+      throw new AppError(HTTP_STATUS.BAD_REQUEST, "Invalid cursor");
+    }
   }
 }
 

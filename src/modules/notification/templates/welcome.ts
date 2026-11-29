@@ -1,6 +1,8 @@
 import {
+  EMAIL_THEME,
   baseEmailLayout,
   emailButton,
+  emailKicker,
   escapeHtml,
   safeEmailUrl,
 } from "./layout";
@@ -14,65 +16,91 @@ export const welcomeTemplate = (data: {
   const ctaLink = safeEmailUrl(data.ctaLink);
 
   const htmlContent = `
-    <p style="
-      margin: 0 0 12px;
-      color: #897AF0;
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 1.5px;
-      text-transform: uppercase;
-    ">
-      Welcome aboard
-    </p>
+    ${emailKicker("Welcome to Writespace", "accent")}
 
     <h1 style="
-      margin: 0 0 18px;
-      color: #191638;
-      font-family: Georgia, 'Times New Roman', serif;
-      font-size: 28px;
-      line-height: 1.3;
-      letter-spacing: -0.5px;
+      margin: 0 0 14px;
+      color: ${EMAIL_THEME.ink};
+      font-family: ${EMAIL_THEME.fontSans};
+      font-size: 25px;
+      font-weight: 600;
+      line-height: 1.25;
+      letter-spacing: -0.03em;
     ">
-      Welcome to Writespace, ${safeUsername}.
+      Your desk is ready, ${safeUsername}.
     </h1>
 
-    <p style="margin: 0 0 16px; color: #4E4A61;">
-      We're glad you're here.
+    <p style="margin: 0 0 16px; color: ${EMAIL_THEME.secondary};">
+      Welcome to Writespace—a focused home for publishing long-form technical
+      articles, quick developer posts, and thoughtful discussions.
     </p>
 
-    <p style="margin: 0; color: #4E4A61;">
-      Writespace is a place to share your ideas, publish your work,
-      discover perspectives and connect with people who care about
-      what you're creating.
-    </p>
+    <table
+      role="presentation"
+      width="100%"
+      cellpadding="0"
+      cellspacing="0"
+      border="0"
+      bgcolor="${EMAIL_THEME.surfaceMuted}"
+      style="
+        width: 100%;
+        margin: 20px 0 4px;
+        background-color: ${EMAIL_THEME.surfaceMuted};
+        border: 1px solid ${EMAIL_THEME.border};
+        border-radius: 10px;
+      "
+    >
+      <tr>
+        <td style="padding: 14px 18px; border-bottom: 1px solid ${EMAIL_THEME.border};">
+          <p style="margin: 0; color: ${EMAIL_THEME.ink}; font-size: 13px; font-weight: 600;">
+            Write without friction
+          </p>
+          <p style="margin: 3px 0 0; color: ${EMAIL_THEME.subtle}; font-size: 12px; line-height: 1.55;">
+            Draft articles with rich code blocks, tables, and scheduled publishing from Studio.
+          </p>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding: 14px 18px;">
+          <p style="margin: 0; color: ${EMAIL_THEME.ink}; font-size: 13px; font-weight: 600;">
+            Build your reading desk
+          </p>
+          <p style="margin: 3px 0 0; color: ${EMAIL_THEME.subtle}; font-size: 12px; line-height: 1.55;">
+            Follow creators, bookmark posts for later, and join threaded conversations.
+          </p>
+        </td>
+      </tr>
+    </table>
 
-    ${emailButton(ctaLink, "Complete Your Profile")}
+    ${emailButton(ctaLink, "Open Writespace")}
 
     <p style="
-      margin: 26px 0 0;
-      color: #928C86;
+      margin: 20px 0 0;
+      color: ${EMAIL_THEME.subtle};
       font-size: 13px;
     ">
-      Here's to everything you'll create.
+      Here's to everything you'll write and share.
     </p>
   `;
 
   const textContent = [
-    `Welcome to Writespace, ${username}.`,
+    `Your desk is ready, ${username}.`,
     "",
-    "We're glad you're here.",
+    "Welcome to Writespace — a focused home for publishing long-form technical articles, quick developer posts, and thoughtful discussions.",
     "",
-    "Writespace is a place to share your ideas, publish your work, discover perspectives and connect with people who care about what you're creating.",
+    `Open Writespace: ${ctaLink}`,
     "",
-    `Complete Your Profile: ${ctaLink}`,
+    "Here's to everything you'll write and share.",
     "",
-    "Here's to everything you'll create.",
-    "",
-    "Ideas Beyond the Scroll",
+    "Writespace — Ideas Beyond the Scroll",
   ].join("\n");
 
   return {
-    html: baseEmailLayout(htmlContent, "Welcome to Writespace"),
+    html: baseEmailLayout(
+      htmlContent,
+      "Welcome to Writespace",
+      "Your Writespace desk is ready—start publishing posts and articles.",
+    ),
     text: textContent,
   };
 };

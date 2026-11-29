@@ -1,6 +1,8 @@
 import {
+  EMAIL_THEME,
   baseEmailLayout,
   emailButton,
+  emailKicker,
   escapeHtml,
   safeEmailUrl,
 } from "./layout";
@@ -9,55 +11,49 @@ export const profileUpdateTemplate = (data: {
   username: string;
   profileLink: string;
 }) => {
-  const username = escapeHtml(data.username.trim() || "there");
+  const rawUsername = data.username.trim() || "there";
+  const username = escapeHtml(rawUsername);
   const profileLink = safeEmailUrl(data.profileLink);
 
   const htmlContent = `
-    <p style="
-      margin: 0 0 12px;
-      color: #897AF0;
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 1.5px;
-      text-transform: uppercase;
-    ">
-      Profile update
-    </p>
+    ${emailKicker("Profile update", "accent")}
 
     <h1 style="
-      margin: 0 0 18px;
-      color: #191638;
-      font-family: Georgia, 'Times New Roman', serif;
-      font-size: 27px;
-      line-height: 1.3;
+      margin: 0 0 14px;
+      color: ${EMAIL_THEME.ink};
+      font-family: ${EMAIL_THEME.fontSans};
+      font-size: 24px;
+      font-weight: 600;
+      line-height: 1.25;
+      letter-spacing: -0.03em;
     ">
-      Your profile was updated.
+      Your profile was updated
     </h1>
 
-    <p style="margin: 0 0 16px; color: #4E4A61;">
+    <p style="margin: 0 0 14px; color: ${EMAIL_THEME.secondary};">
       Hi ${username},
     </p>
 
-    <p style="margin: 0; color: #4E4A61;">
-      This is a quick confirmation that the core identity information
-      on your Writespace profile has been updated.
+    <p style="margin: 0; color: ${EMAIL_THEME.secondary};">
+      This is a quick confirmation that the core identity information on your
+      Writespace profile has been updated.
     </p>
 
     ${emailButton(profileLink, "View Your Profile")}
 
     <p style="
-      margin: 24px 0 0;
-      color: #928C86;
+      margin: 20px 0 0;
+      color: ${EMAIL_THEME.subtle};
       font-size: 13px;
     ">
-      Didn't make this change? Review your account details.
+      Didn't make this change? Open your account settings to review your details.
     </p>
   `;
 
   const textContent = [
-    "Your profile was updated.",
+    "Your profile was updated",
     "",
-    `Hi ${data.username.trim() || "there"},`,
+    `Hi ${rawUsername},`,
     "",
     "This is a quick confirmation that the core identity information on your Writespace profile has been updated.",
     "",
@@ -65,11 +61,15 @@ export const profileUpdateTemplate = (data: {
     "",
     "Didn't make this change? Review your account details.",
     "",
-    "Ideas Beyond the Scroll",
+    "Writespace — Ideas Beyond the Scroll",
   ].join("\n");
 
   return {
-    html: baseEmailLayout(htmlContent, "Profile Updated - Writespace"),
+    html: baseEmailLayout(
+      htmlContent,
+      "Profile Updated — Writespace",
+      "Your Writespace profile information was updated.",
+    ),
     text: textContent,
   };
 };

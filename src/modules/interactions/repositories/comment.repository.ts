@@ -2,6 +2,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 
 import { AppError } from "@shared/utils/app.error";
 import { HTTP_STATUS } from "@shared/constants/http-codes";
+import { maskPublicAuthor } from "@shared/utils/author-masking";
 
 import { db, type DatabaseTransaction } from "../../../db";
 import {
@@ -96,6 +97,7 @@ export class CommentRepository {
           id: contentItems.id,
           contentType: contentItems.contentType,
           status: contentItems.status,
+          moderationStatus: contentItems.moderationStatus,
         })
         .from(contentItems)
         .where(eq(contentItems.id, contentItemId))
@@ -106,9 +108,9 @@ export class CommentRepository {
         throw new AppError(HTTP_STATUS.NOT_FOUND, "Content not found");
       }
 
-      // Social comments are allowed only after the content is published.
-      // Return the same 404 as missing content to avoid exposing drafts.
-      if (item.status !== "published") {
+      // Social comments are allowed only on published, visible content.
+      // Return the same 404 as missing content to avoid exposing drafts/takedowns.
+      if (item.status !== "published" || item.moderationStatus !== "visible") {
         throw new AppError(HTTP_STATUS.NOT_FOUND, "Content not found");
       }
 
@@ -217,6 +219,7 @@ export class CommentRepository {
       isNull(comments.parentCommentId),
       eq(comments.moderationStatus, "visible"),
       eq(contentItems.status, "published"),
+      eq(contentItems.moderationStatus, "visible"),
     ];
 
     if (cursor) {
@@ -229,7 +232,7 @@ export class CommentRepository {
       )`);
     }
 
-    return db
+    const rows = await db
       .select({
         id: comments.id,
         content: comments.content,
@@ -256,6 +259,7 @@ export class CommentRepository {
           fullname: users.fullname,
           profileImageUrl: users.profileImageUrl,
         },
+        authorStatus: users.status,
 
         ...(requesterId
           ? {
@@ -275,6 +279,11 @@ export class CommentRepository {
       .where(and(...conditions))
       .orderBy(desc(comments.createdAt), desc(comments.id))
       .limit(limit);
+
+    return rows.map(({ authorStatus, author, ...row }) => ({
+      ...row,
+      author: maskPublicAuthor(author, authorStatus),
+    }));
   }
 
   async getCommentReplies(
@@ -287,6 +296,7 @@ export class CommentRepository {
       eq(comments.parentCommentId, parentCommentId),
       eq(comments.moderationStatus, "visible"),
       eq(contentItems.status, "published"),
+      eq(contentItems.moderationStatus, "visible"),
     ];
 
     if (cursor) {
@@ -299,7 +309,7 @@ export class CommentRepository {
       )`);
     }
 
-    return db
+    const rows = await db
       .select({
         id: comments.id,
         content: comments.content,
@@ -326,6 +336,7 @@ export class CommentRepository {
           fullname: users.fullname,
           profileImageUrl: users.profileImageUrl,
         },
+        authorStatus: users.status,
 
         ...(requesterId
           ? {
@@ -345,6 +356,11 @@ export class CommentRepository {
       .where(and(...conditions))
       .orderBy(desc(comments.createdAt), desc(comments.id))
       .limit(limit);
+
+    return rows.map(({ authorStatus, author, ...row }) => ({
+      ...row,
+      author: maskPublicAuthor(author, authorStatus),
+    }));
   }
 
   /**
@@ -364,6 +380,7 @@ export class CommentRepository {
     if (requirePublished) {
       conditions.push(eq(comments.moderationStatus, "visible"));
       conditions.push(eq(contentItems.status, "published"));
+      conditions.push(eq(contentItems.moderationStatus, "visible"));
     }
 
     const result = await db
@@ -389,6 +406,7 @@ export class CommentRepository {
           fullname: users.fullname,
           profileImageUrl: users.profileImageUrl,
         },
+        authorStatus: users.status,
 
         ...(requesterId
           ? {
@@ -408,7 +426,16 @@ export class CommentRepository {
       .where(and(...conditions))
       .limit(1);
 
-    return result[0] ?? null;
+    const record = result[0];
+    if (!record) {
+      return null;
+    }
+
+    const { authorStatus, author, ...comment } = record;
+    return {
+      ...comment,
+      author: maskPublicAuthor(author, authorStatus),
+    };
   }
 
   /** Retrieve a comment only when its parent content is published. */

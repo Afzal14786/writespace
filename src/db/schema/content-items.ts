@@ -5,9 +5,19 @@ import {
   integer,
   pgEnum,
   pgTable,
+  text,
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+
+/**
+ * Moderation visibility state for Posts and Articles.
+ * Uses a text column + CHECK constraint so future moderation states
+ * can be introduced without PostgreSQL `ALTER TYPE` friction.
+ */
+export const CONTENT_MODERATION_STATUSES = ["visible", "removed"] as const;
+export type ContentModerationStatus =
+  (typeof CONTENT_MODERATION_STATUSES)[number];
 
 import { users } from "./users";
 
@@ -58,6 +68,28 @@ export const contentItems = pgTable(
 
     /** Actual publication time; null for drafts and not-yet-published items. */
     publishDate: timestamp("publish_date", { withTimezone: true }),
+
+    /**
+     * Platform moderation visibility (`visible` by default).
+     * When set to `removed`, public feeds, single-item lookups, tag clouds,
+     * comments, and abuse-reporting endpoints treat the item as hidden while
+     * allowing an admin to restore it without data loss.
+     */
+    moderationStatus: text("moderation_status")
+      .$type<ContentModerationStatus>()
+      .default("visible")
+      .notNull(),
+
+    /** Admin-supplied justification when moderationStatus is changed to `removed`. */
+    moderationReason: text("moderation_reason"),
+
+    /** Timestamp of the most recent admin moderation action on this item. */
+    moderatedAt: timestamp("moderated_at", { withTimezone: true }),
+
+    /** Administrator who last moderated this content item. */
+    moderatedBy: uuid("moderated_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
 
     viewCount: integer("view_count").default(0).notNull(),
     reactionCount: integer("reaction_count").default(0).notNull(),
@@ -113,6 +145,17 @@ export const contentItems = pgTable(
       table.contentType,
       table.status,
       table.updatedAt,
+    ),
+
+    // Supports admin moderation listings filtered by moderation state.
+    index("content_items_moderation_status_updated_idx").on(
+      table.moderationStatus,
+      table.updatedAt,
+    ),
+
+    check(
+      "content_items_moderation_status_check",
+      sql`${table.moderationStatus} IN ('visible', 'removed')`,
     ),
   ],
 );

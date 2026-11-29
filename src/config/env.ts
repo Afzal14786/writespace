@@ -376,6 +376,18 @@ const envSchema = z
     AI_TIMEOUT_MS: z.coerce.number().int().positive().default(60000),
     AI_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
     AI_MAX_INPUT_CHARS: z.coerce.number().int().positive().default(12000),
+    OTEL_ENABLED: z
+      .enum(["true", "false"])
+      .transform((value) => value === "true")
+      .prefault("false"),
+    OTEL_SERVICE_NAME: z.string().min(1).default("writespace-backend"),
+    OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
+    OTEL_EXPORTER_OTLP_HEADERS: z.string().optional(),
+    OTEL_METRIC_EXPORT_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .min(5000)
+      .default(30000),
   })
   .refine((data) => data.DB_POOL_MIN <= data.DB_POOL_MAX, {
     message: "DB_POOL_MIN cannot be greater than DB_POOL_MAX",
@@ -405,6 +417,17 @@ const envSchema = z
         code: "custom",
         message: "GEMINI_API_KEY is required when AI_ENABLED=true",
         path: ["GEMINI_API_KEY"],
+      });
+    }
+  })
+  .superRefine((data, ctx) => {
+    if (!data.OTEL_ENABLED) return;
+    if (!data.OTEL_EXPORTER_OTLP_ENDPOINT) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "OTEL_EXPORTER_OTLP_ENDPOINT is required when OTEL_ENABLED=true",
+        path: ["OTEL_EXPORTER_OTLP_ENDPOINT"],
       });
     }
   });
