@@ -1382,7 +1382,6 @@ Migration `drizzle/0005_sad_frightful_four.sql` (with snapshot `drizzle/meta/000
 | `src/modules/notification/templates/account-deletion.ts` | HTML/text templates for account deletion OTP and confirmation emails               |
 | `src/modules/users/dtos/delete-account.dto.ts`           | Zod request schema (`deleteOwnAccountSchema`) for self-deletion                    |
 
-
 ## Verification
 
 - [x] `npm run lint` passes with zero ESLint errors or warnings.
@@ -1443,6 +1442,51 @@ Migration `drizzle/0005_sad_frightful_four.sql` (with snapshot `drizzle/meta/000
 - [x] `npm run lint` passes with zero ESLint errors or warnings.
 - [x] `npm run build` (`tsc && tsc-alias`) compiles cleanly with zero TypeScript errors.
 - [x] Verified suspended account content remains visible in Posts, Articles, and Comments while returning `fullname: "Suspended User"`, `username: ""`, `profileImageUrl: null`, `isSuspended: true`, and `isFollowingByMe: false`.
+
+---
+
+## [Unreleased] - 2026-12-01 (`feat/production`)
+
+### Added
+
+- **Managed TLS Support for Drizzle Migrations (`drizzle.config.ts`)**:
+  - Added `DB_SSL_ENABLED`, `DB_SSL_CA` (supporting both raw PEM and Base64-encoded PEM certificates), and `DB_SSL_REJECT_UNAUTHORIZED` parsing to `drizzle.config.ts`.
+  - Automatically parses `DATABASE_DIRECT_URL` into discrete connection fields (`host`, `port`, `user`, `password`, `database`, `ssl`) when TLS is enabled so managed PostgreSQL providers (e.g., Aiven) authenticate cleanly without `sslmode` query-string conflicts.
+- **Fail-Closed Production Seed Guards (`src/scripts/seed/index.ts`, `scripts/seed.sh`)**:
+  - Added an environment and hostname guard (`assertSafeLocalSeedEnvironment`) that immediately aborts seeding if `NODE_ENV=production` or if `DATABASE_URL` points to any non-local host (restricting execution strictly to `localhost`, `127.0.0.1`, `::1`, and Docker's `postgres` service).
+  - Added an early shell-level `NODE_ENV=production` check in `scripts/seed.sh`.
+- **Admin & Account Lifecycle Seed Modules**:
+  - Created `src/scripts/seed/seed-lifecycle-data.ts` with 4 dedicated non-active accounts (`suspended` with pending appeal, time-bounded `suspended` with rejected appeal, `banned`, and self-`deleted`) and 4 lifecycle content fixtures (2 visible posts for dynamic author-masking tests and 2 admin-`removed` items for moderation restore tests).
+  - Created `src/scripts/seed/admin.seed.ts` to seed `account_appeals` (`pending`, `approved`, `rejected`) and chronological `admin_audit_logs` covering user, content, report, and appeal actions.
+- **Certificate & Secret Ignore Rules (`.gitignore`, `.dockerignore`)**:
+  - Added `*.pem`, `*.key`, and `*.crt` to prevent managed TLS certificates (such as Aiven's `ca.pem`) from ever being committed to Git or copied into Docker build layers.
+
+### Changed
+
+- **Full 33-Table Local Development Seeding (`src/scripts/seed/`)**:
+  - **`users.seed.ts`**: Seeds the 12 active demo accounts followed by the 4 lifecycle accounts with full moderation metadata (`statusReason`, `statusUpdatedAt`, `statusUpdatedBy`, `suspendedUntil`).
+  - **`auth.seed.ts`**: Ensures non-active lifecycle accounts receive strictly revoked historical sessions and zero active refresh tokens; added `account_appeal` and `account_deletion` records so all 6 `auth_challenges` purposes are covered, plus `ACCOUNT_SUSPENDED` security events.
+  - **`content.seed.ts`**: Integrated visible and admin-`removed` lifecycle Posts and Articles with moderation metadata (`moderationStatus`, `moderationReason`, `moderatedAt`, `moderatedBy`).
+  - **`social.seed.ts`**: Scoped the `follows` graph to `active` accounts and restricted `content_mentions` extraction to `published` and `visible` content.
+  - **`interactions.seed.ts`**: Added Markdown-formatted comments (inline code, fenced SQL blocks, bold text), level-2 nested replies, author-masking comment samples (`Suspended User` / `Deleted User`), full comment moderation metadata, and 7 triaged/open `content_reports` across all statuses and resolution actions.
+  - **`counters.seed.ts`**: Excluded `moderationStatus = "removed"` items when aggregating user `totalPosts` and `totalReads`.
+  - **`index.ts`**: Wired `seedAdminData`, removed unused stubs, and updated the summary output to report exact row counts across all 33 PostgreSQL tables alongside local demo credentials.
+
+### Infrastructure & Verification
+
+- **Aiven PostgreSQL Migration Completed**:
+  - Verified and executed all Drizzle migrations (`0000`–`0005`) against the live Aiven PostgreSQL `writespace` database over TLS (`DOTENV_CONFIG_PATH=.env.production npm run db:migrate`), confirming all 33 tables are created and ready.
+- **Render Deployment Readiness Audit**:
+  - Verified `Dockerfile` (multi-stage build, `npm ci --omit=dev`, non-root `USER node`, `dist/server.js` entrypoint), `docker-compose.yml`, and `docker-compose.prod.yml`.
+  - Verified `src/app.ts` (`trust proxy`, CORS credentials, `/health` and `/health/ready` probes), `src/server.ts` (`0.0.0.0` binding, ordered graceful `SIGTERM` shutdown), and `src/modules/auth/auth.controller.ts` (cross-site `httpOnly`, `secure: true`, `sameSite: "none"` production cookies).
+
+## Verification
+
+- [x] `npm run lint` passes with zero ESLint errors or warnings.
+- [x] `npm run build` (`tsc && tsc-alias`) compiles cleanly with zero TypeScript errors.
+- [x] Verified suspended account content remains visible in Posts, Articles, and Comments while returning `fullname: "Suspended User"`, `username: ""`, `profileImageUrl: null`, `isSuspended: true`, and `isFollowingByMe: false`.
+
+---
 
 ## Related
 

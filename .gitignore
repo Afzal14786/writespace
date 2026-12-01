@@ -23,6 +23,7 @@ typings/
 # dotenv environment variables file
 .env
 .env.test
+.env.production
 
 # Stores VSCode versions ignored by the project
 .vscode/
@@ -77,8 +78,7 @@ uploads/
 *.swo
 .DS_Store
 
-# Private project documentation
-/CODE_OF_CONDUCT.md
-/CONTRIBUTING.md
-/DEVELOPER.md
-/SECURITY.md
+# TLS certificates & private keys
+*.pem
+*.key
+*.crt

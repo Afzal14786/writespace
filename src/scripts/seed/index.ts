@@ -1,7 +1,10 @@
 import { count } from "drizzle-orm";
 
+import env from "@config/env";
 import { db, pool } from "../../db";
 import {
+  accountAppeals,
+  adminAuditLogs,
   articleMedia,
   articles,
   authChallenges,
@@ -35,16 +38,54 @@ import {
   waitlistSubscribers,
 } from "@db/schema";
 
+import { seedAdminData } from "./admin.seed";
 import { seedAuthAndWaitlist } from "./auth.seed";
 import { seedContent } from "./content.seed";
 import { seedCounters } from "./counters.seed";
 import { seedInteractionData } from "./interactions.seed";
 import { seedNotifications } from "./notifications.seed";
+import { DEMO_PASSWORD } from "./seed-data";
 import { seedSocialData } from "./social.seed";
 import { seedUsers } from "./users.seed";
 
+/**
+ * Only loopback addresses and Docker Compose's local `postgres` service host
+ * may ever be targeted by the local development seed runner.
+ */
+const ALLOWED_LOCAL_SEED_HOSTS = new Set([
+  "localhost",
+  "127.0.0.1",
+  "::1",
+  "[::1]",
+  "postgres",
+]);
+
+/**
+ * Fail-closed guard preventing accidental execution of demo seed data against
+ * production or any remote cloud PostgreSQL instance (e.g., Aiven).
+ */
+function assertSafeLocalSeedEnvironment(): void {
+  if (env.NODE_ENV === "production" || process.env.NODE_ENV === "production") {
+    throw new Error(
+      "Refusing to run database seed while NODE_ENV=production. Seed data is strictly for local development.",
+    );
+  }
+
+  const parsedDbUrl = new URL(env.DATABASE_URL);
+  const hostname = parsedDbUrl.hostname.toLowerCase();
+
+  if (!ALLOWED_LOCAL_SEED_HOSTS.has(hostname)) {
+    throw new Error(
+      `Refusing to run database seed against non-local database host "${hostname}". ` +
+        "Allowed local hosts: localhost, 127.0.0.1, ::1, postgres.",
+    );
+  }
+}
+
 async function main() {
   try {
+    assertSafeLocalSeedEnvironment();
+
     const summary = await db.transaction(async (tx) => {
       const [existingUser] = await tx
         .select({ id: users.id })
@@ -57,7 +98,7 @@ async function main() {
         );
       }
 
-      console.log("[seed] Creating demo users...");
+      console.log("[seed] Creating active and lifecycle demo users...");
       const passwordHashByUserId = await seedUsers(tx);
 
       console.log("[seed] Creating auth records and waitlist subscribers...");
@@ -72,6 +113,9 @@ async function main() {
       console.log("[seed] Creating comments, interactions, and reports...");
       const interactions = await seedInteractionData(tx);
 
+      console.log("[seed] Creating account appeals and admin audit logs...");
+      const admin = await seedAdminData(tx);
+
       console.log(
         "[seed] Creating notifications, preferences, deliveries, and outbox history...",
       );
@@ -79,11 +123,6 @@ async function main() {
 
       console.log("[seed] Synchronizing denormalized counters...");
       const counters = await seedCounters(tx);
-
-      const tableCount = async (
-        table: Parameters<typeof tx.select>[0] extends never ? never : never,
-      ) => table;
-      void tableCount;
 
       const [
         usersCount,
@@ -105,6 +144,8 @@ async function main() {
         contentSavesCount,
         contentSharesCount,
         contentReportsCount,
+        accountAppealsCount,
+        adminAuditLogsCount,
         notificationsCount,
         notificationGroupsCount,
         notificationGroupEventsCount,
@@ -137,6 +178,8 @@ async function main() {
         tx.select({ total: count() }).from(contentSaves),
         tx.select({ total: count() }).from(contentShares),
         tx.select({ total: count() }).from(contentReports),
+        tx.select({ total: count() }).from(accountAppeals),
+        tx.select({ total: count() }).from(adminAuditLogs),
         tx.select({ total: count() }).from(notifications),
         tx.select({ total: count() }).from(notificationGroups),
         tx.select({ total: count() }).from(notificationGroupEvents),
@@ -172,6 +215,8 @@ async function main() {
           contentSaves: Number(contentSavesCount[0].total),
           contentShares: Number(contentSharesCount[0].total),
           contentReports: Number(contentReportsCount[0].total),
+          accountAppeals: Number(accountAppealsCount[0].total),
+          adminAuditLogs: Number(adminAuditLogsCount[0].total),
           notifications: Number(notificationsCount[0].total),
           notificationGroups: Number(notificationGroupsCount[0].total),
           notificationGroupEvents: Number(
@@ -199,14 +244,26 @@ async function main() {
           auth,
           social,
           interactions,
+          admin,
           notifications: notificationSummary,
           counters,
         },
       };
     });
 
-    console.log("\n[seed] Database seeding completed successfully.");
+    console.log(
+      "\n[seed] Database seeding completed successfully (33 tables).",
+    );
     console.log(JSON.stringify(summary, null, 2));
+    console.log(
+      `\n[seed] Local demo credentials (shared password: ${DEMO_PASSWORD}):\n` +
+        "  - Admin (active):      alexmorgan@writespace.test\n" +
+        "  - User (active):       mayachen@writespace.test\n" +
+        "  - Suspended (appeal):  marcusreed@writespace.test\n" +
+        "  - Suspended (timed):   derekvance@writespace.test\n" +
+        "  - Banned:              victorcross@writespace.test\n" +
+        "  - Self-deleted:        elenawalker@writespace.test",
+    );
   } catch (error) {
     console.error(
       "\n[seed] Database seeding failed. The transaction was rolled back.",
