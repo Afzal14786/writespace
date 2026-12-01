@@ -18,7 +18,24 @@ const envSchema = z
     DB_IDLE_TIMEOUT_MS: z.coerce.number().int().positive().default(30000),
     DB_CONNECTION_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
 
-    // Redis
+    // PostgreSQL TLS configuration for managed cloud databases (e.g., Aiven).
+    // Disabled by default so local Docker and PgBouncer setups require no TLS config.
+    DB_SSL_ENABLED: z
+      .enum(["true", "false"])
+      .transform((value) => value === "true")
+      .prefault("false"),
+
+    // Optional CA certificate provided either as a single-line Base64-encoded PEM
+    // string (recommended for cloud env dashboards) or as a raw PEM certificate.
+    DB_SSL_CA: z.string().trim().min(1).optional(),
+
+    // Enforce strict server certificate validation whenever PostgreSQL TLS is active.
+    DB_SSL_REJECT_UNAUTHORIZED: z
+      .enum(["true", "false"])
+      .transform((value) => value === "true")
+      .prefault("true"),
+
+    // Redis / Valkey
 
     REDIS_URL: z
       .string()
@@ -26,6 +43,16 @@ const envSchema = z
       .default("redis://localhost:6379"),
     REDIS_PASSWORD: z.string().optional(),
     REDIS_CONNECT_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
+
+    // Optional custom CA certificate (Base64-encoded PEM or raw PEM) for managed
+    // Redis/Valkey TLS endpoints that do not use a publicly trusted root CA.
+    REDIS_TLS_CA: z.string().trim().min(1).optional(),
+
+    // Enforce strict TLS certificate verification on rediss:// and valkeys:// connections.
+    REDIS_TLS_REJECT_UNAUTHORIZED: z
+      .enum(["true", "false"])
+      .transform((value) => value === "true")
+      .prefault("true"),
 
     // BullMQ / Workers
 
@@ -303,6 +330,7 @@ const envSchema = z
     JWT_ACCESS_SECRET: z.string().min(1, "JWT_ACCESS_SECRET is required"),
     JWT_REFRESH_SECRET: z.string().min(1, "JWT_REFRESH_SECRET is required"),
     JWT_ACCESS_EXPIRE: z.string().default("15m"),
+
     // Session lifecycle
     SESSION_IDLE_TIMEOUT_SECONDS: z.coerce
       .number()
@@ -315,6 +343,7 @@ const envSchema = z
       .int()
       .positive()
       .default(30 * 24 * 60 * 60),
+
     AUTH_CHALLENGE_SECRET: z
       .string()
       .regex(
@@ -337,12 +366,27 @@ const envSchema = z
     MAX_FILE_SIZE_MB: z.coerce.number().positive().default(5),
     MAX_FILES_PER_UPLOAD: z.coerce.number().int().positive().default(12),
 
-    // SMTP
+    // Email Transport
+    // Defaults to "smtp" for local development and VPS environments.
+    // Set to "brevo" on PaaS hosts that block outbound SMTP ports (e.g., Render Free).
+    EMAIL_PROVIDER: z.enum(["smtp", "brevo"]).default("smtp"),
+    EMAIL_FROM_NAME: z.string().trim().min(1).default("Writespace"),
+    EMAIL_FROM: z
+      .string()
+      .trim()
+      .email("EMAIL_FROM must be a valid email address")
+      .optional(),
 
-    SMTP_HOST: z.string().min(1).default("smtp.gmail.com"),
+    // Brevo Transactional Email API (HTTPS over port 443).
+    // Required only when EMAIL_PROVIDER=brevo.
+    BREVO_API_KEY: z.string().trim().min(1).optional(),
+    BREVO_API_TIMEOUT_MS: z.coerce.number().int().positive().default(15000),
+
+    // SMTP Transport (required only when EMAIL_PROVIDER=smtp).
+    SMTP_HOST: z.string().trim().min(1).default("smtp.gmail.com"),
     SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
-    SMTP_USER: z.string().min(1, "SMTP_USER is required"),
-    SMTP_PASS: z.string().min(1, "SMTP_PASS is required"),
+    SMTP_USER: z.string().trim().min(1).optional(),
+    SMTP_PASS: z.string().min(1).optional(),
 
     SMTP_CONNECTION_TIMEOUT_MS: z.coerce
       .number()
@@ -376,13 +420,16 @@ const envSchema = z
     AI_TIMEOUT_MS: z.coerce.number().int().positive().default(60000),
     AI_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
     AI_MAX_INPUT_CHARS: z.coerce.number().int().positive().default(12000),
+
+    // OpenTelemetry / Observability
+
     OTEL_ENABLED: z
       .enum(["true", "false"])
       .transform((value) => value === "true")
       .prefault("false"),
-    OTEL_SERVICE_NAME: z.string().min(1).default("writespace-backend"),
-    OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
-    OTEL_EXPORTER_OTLP_HEADERS: z.string().optional(),
+    OTEL_SERVICE_NAME: z.string().trim().min(1).default("writespace-backend"),
+    OTEL_EXPORTER_OTLP_ENDPOINT: z.string().trim().url().optional(),
+    OTEL_EXPORTER_OTLP_HEADERS: z.string().trim().optional(),
     OTEL_METRIC_EXPORT_INTERVAL_MS: z.coerce
       .number()
       .int()
@@ -403,6 +450,45 @@ const envSchema = z
       path: ["OUTBOX_DISPATCHER_BACKOFF_MAX_MS"],
     },
   )
+  .superRefine((data, ctx) => {
+    if (data.EMAIL_PROVIDER === "smtp") {
+      if (!data.SMTP_USER) {
+        ctx.addIssue({
+          code: "custom",
+          message: "SMTP_USER is required when EMAIL_PROVIDER=smtp",
+          path: ["SMTP_USER"],
+        });
+      }
+
+      if (!data.SMTP_PASS) {
+        ctx.addIssue({
+          code: "custom",
+          message: "SMTP_PASS is required when EMAIL_PROVIDER=smtp",
+          path: ["SMTP_PASS"],
+        });
+      }
+
+      return;
+    }
+
+    if (data.EMAIL_PROVIDER === "brevo") {
+      if (!data.BREVO_API_KEY) {
+        ctx.addIssue({
+          code: "custom",
+          message: "BREVO_API_KEY is required when EMAIL_PROVIDER=brevo",
+          path: ["BREVO_API_KEY"],
+        });
+      }
+
+      if (!data.EMAIL_FROM) {
+        ctx.addIssue({
+          code: "custom",
+          message: "EMAIL_FROM is required when EMAIL_PROVIDER=brevo",
+          path: ["EMAIL_FROM"],
+        });
+      }
+    }
+  })
   .superRefine((data, ctx) => {
     if (!data.AI_ENABLED) return;
     if (!data.AI_MODEL) {
