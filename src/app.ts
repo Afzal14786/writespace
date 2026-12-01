@@ -4,7 +4,7 @@ import helmet from "helmet";
 import cors from "cors";
 import passport from "passport";
 
-import { env } from "./config/env";
+import { ALLOWED_CORS_ORIGINS, env } from "./config/env";
 import { configurePassport } from "./modules/auth/auth.utils";
 import routes from "./routes/index";
 
@@ -20,8 +20,19 @@ const app = express();
 app.set("trust proxy", env.TRUST_PROXY_HOPS);
 
 // Security and request parsing
-app.use(helmet());
-app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  }),
+);
+app.use(
+  cors({
+    origin: [...ALLOWED_CORS_ORIGINS],
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    exposedHeaders: ["Content-Disposition", "X-Export-Row-Count"],
+  }),
+);
 app.use(cookieParser());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
