@@ -2,6 +2,12 @@
 
 set -eu
 
+# Fail fast before booting Node if invoked in a production shell environment.
+if [ "${NODE_ENV:-development}" = "production" ]; then
+  echo "[seed] Refusing to seed when NODE_ENV=production."
+  exit 1
+fi
+
 # Resolve the project root from this script's location.
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -13,6 +19,6 @@ if [ ! -d "node_modules" ]; then
   exit 1
 fi
 
-echo "[seed] Starting Writespace database seeding..."
+echo "[seed] Starting local Writespace database seeding..."
 
 exec npx ts-node -r tsconfig-paths/register src/scripts/seed/index.ts
