@@ -1488,6 +1488,21 @@ Migration `drizzle/0005_sad_frightful_four.sql` (with snapshot `drizzle/meta/000
 
 ---
 
+## [Unreleased] - 2026-12-01
+
+### Added
+
+- **Multi-Origin CORS Support (`src/config/env.ts`, `src/app.ts`):** Introduced an optional comma-separated `CORS_ALLOWED_ORIGINS` environment variable and a deduplicated `ALLOWED_CORS_ORIGINS` allowlist that automatically includes `CLIENT_URL`, allowing both the main Writespace web app and the separate landing page to communicate with the API.
+- **Production Environment Template (`.env.prod.example`):** Documented `CLIENT_URL`, `CORS_ALLOWED_ORIGINS`, `SERVER_URL`, `SHUTDOWN_TIMEOUT_MS`, and `TRUST_PROXY_HOPS` with clear role-based comments.
+
+### Fixed
+
+- **Cross-Origin Admin Exports (`src/app.ts`):** Exposed `Content-Disposition` and `X-Export-Row-Count` in CORS `exposedHeaders` so cross-origin CSV/JSON downloads from Netlify preserve their filenames and row counts.
+- **Cross-Origin Static Assets (`src/app.ts`):** Configured Helmet's `crossOriginResourcePolicy` to `cross-origin` so assets served from the API origin are not blocked by browsers on the frontend domain.
+- **Trailing-Slash & Origin Normalization (`src/config/env.ts`, `src/modules/notification/realtime/notification-socket.server.ts`):** Stripped trailing slashes from `CLIENT_URL` and `SERVER_URL` during env validation and normalized the Socket.IO CORS origin via `new URL(env.CLIENT_URL).origin`.
+
+---
+
 ## Related
 
 - [Writespace Engineering Documentation](README.md)
