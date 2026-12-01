@@ -132,7 +132,7 @@ export function initializeNotificationSocketServer(
     NotificationSocketData
   >(httpServer, {
     cors: {
-      origin: env.CLIENT_URL,
+      origin: new URL(env.CLIENT_URL).origin,
       credentials: true,
     },
   });
