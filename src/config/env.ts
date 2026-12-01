@@ -191,13 +191,56 @@ const envSchema = z
 
     CLIENT_URL: z
       .string()
+      .trim()
       .url("CLIENT_URL must be a valid URL")
-      .default("http://localhost:5173"),
+      .default("http://localhost:5173")
+      .transform((value) => value.replace(/\/+$/, "")),
+
+    // Optional comma-separated list of additional browser origins allowed by CORS
+    // (e.g., landing page: "https://writespace-app.netlify.app").
+    // CLIENT_URL's origin is always included automatically.
+    CORS_ALLOWED_ORIGINS: z
+      .string()
+      .optional()
+      .transform((value, ctx) => {
+        if (!value || !value.trim()) {
+          return [] as string[];
+        }
+
+        const origins: string[] = [];
+
+        for (const rawEntry of value.split(",")) {
+          const entry = rawEntry.trim();
+          if (!entry) continue;
+
+          try {
+            const parsed = new URL(entry);
+            if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+              ctx.addIssue({
+                code: "custom",
+                message: `CORS_ALLOWED_ORIGINS entry "${entry}" must use http or https`,
+              });
+              return z.NEVER;
+            }
+            origins.push(parsed.origin);
+          } catch {
+            ctx.addIssue({
+              code: "custom",
+              message: `CORS_ALLOWED_ORIGINS contains invalid URL: "${entry}"`,
+            });
+            return z.NEVER;
+          }
+        }
+
+        return origins;
+      }),
 
     SERVER_URL: z
       .string()
+      .trim()
       .url("SERVER_URL must be a valid URL")
-      .default("http://localhost:8000/api/v1"),
+      .default("http://localhost:8000/api/v1")
+      .transform((value) => value.replace(/\/+$/, "")),
 
     SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().positive().default(120000),
 
@@ -526,4 +569,7 @@ if (!_env.success) {
 }
 
 export const env = _env.data;
+export const ALLOWED_CORS_ORIGINS: readonly string[] = Array.from(
+  new Set([new URL(env.CLIENT_URL).origin, ...env.CORS_ALLOWED_ORIGINS]),
+);
 export default env;
