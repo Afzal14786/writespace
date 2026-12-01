@@ -12,8 +12,13 @@ import {
   users,
 } from "@db/schema";
 
+/**
+ * Recomputes all denormalized counters (`users`, `content_items`, and
+ * `comments`) from the seeded source-of-truth rows so counts remain exact
+ * across nested replies, moderated content, and social interactions.
+ */
 export async function seedCounters(tx: SeedTransaction) {
-  // 1. Aggregate published authored content and read counts.
+  // 1. Aggregate visible published authored content and read counts.
   const userContentStats = await tx
     .select({
       authorId: contentItems.authorId,
@@ -21,7 +26,12 @@ export async function seedCounters(tx: SeedTransaction) {
       totalReads: sum(contentItems.viewCount),
     })
     .from(contentItems)
-    .where(eq(contentItems.status, "published"))
+    .where(
+      and(
+        eq(contentItems.status, "published"),
+        eq(contentItems.moderationStatus, "visible"),
+      ),
+    )
     .groupBy(contentItems.authorId);
 
   const contentStatsByUser = new Map(
