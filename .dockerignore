@@ -36,3 +36,8 @@ uploads
 # Operating system
 .DS_Store
 Thumbs.db
+
+# TLS certificates & private keys
+*.pem
+*.key
+*.crt
