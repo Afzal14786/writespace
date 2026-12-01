@@ -4,7 +4,7 @@
   "author": "Md Afzal",
   "private": true,
   "description": "WriteSpace is a social-media-based blogging platform designed primarily for technical users to create, publish, and share their thoughts, knowledge, and technical content with other users",
-  "license": "MIT",
+  "license": "PROPRIETARY",
   "scripts": {
     "start": "node dist/server.js",
     "dev": "nodemon",
