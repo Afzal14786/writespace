@@ -7,7 +7,7 @@ import {
 } from "@db/schema";
 
 import { CONTENT_FIXTURES, DEMO_USERS, seedUuid } from "./seed-data";
-
+import { LIFECYCLE_CONTENT_FIXTURES } from "./seed-lifecycle-data";
 import type { SeedTransaction } from "./seed-types";
 
 const POST_MEDIA_IMAGES = [
@@ -29,17 +29,26 @@ const POST_MEDIA_IMAGES = [
   },
 ];
 
+/**
+ * Seeds shared `content_items` identities, subtype records (`posts` and
+ * `articles`), media attachments (`post_media`, `article_media`), and
+ * moderation/masking fixtures owned by non-active accounts.
+ */
 export async function seedContent(tx: SeedTransaction): Promise<void> {
   console.info("Seeding content...");
 
-  // Step 1: Shared content identities
-  const contentItemRows = CONTENT_FIXTURES.map((content) => ({
+  // Step 1: Shared content identities (active fixtures + lifecycle/moderated fixtures)
+  const standardContentRows = CONTENT_FIXTURES.map((content) => ({
     id: content.id,
     contentType: content.contentType,
     authorId: content.authorId,
     status: content.status,
     scheduledAt: content.scheduledAt,
     publishDate: content.publishDate,
+    moderationStatus: "visible" as const,
+    moderationReason: null,
+    moderatedAt: null,
+    moderatedBy: null,
     viewCount: content.viewCount,
     reactionCount: 0,
     commentCount: 0,
@@ -49,14 +58,39 @@ export async function seedContent(tx: SeedTransaction): Promise<void> {
     updatedAt: content.updatedAt,
   }));
 
-  await tx.insert(contentItems).values(contentItemRows).onConflictDoNothing({
+  const lifecycleContentRows = LIFECYCLE_CONTENT_FIXTURES.map((content) => ({
+    id: content.id,
+    contentType: content.contentType,
+    authorId: content.authorId,
+    status: content.status,
+    scheduledAt: null,
+    publishDate: content.publishDate,
+    moderationStatus: content.moderationStatus,
+    moderationReason: content.moderationReason,
+    moderatedAt: content.moderatedAt,
+    moderatedBy: content.moderatedBy,
+    viewCount: content.viewCount,
+    reactionCount: 0,
+    commentCount: 0,
+    shareCount: 0,
+    version: 1,
+    createdAt: content.createdAt,
+    updatedAt: content.updatedAt,
+  }));
+
+  const allContentItemRows = [...standardContentRows, ...lifecycleContentRows];
+
+  await tx.insert(contentItems).values(allContentItemRows).onConflictDoNothing({
     target: contentItems.id,
   });
 
-  // Step 2: Posts
-  const postRows = CONTENT_FIXTURES.filter(
-    (content) => content.contentType === "post",
-  ).map((content) => ({
+  // Step 2: Posts (standard + lifecycle)
+  const postRows = [
+    ...CONTENT_FIXTURES.filter((content) => content.contentType === "post"),
+    ...LIFECYCLE_CONTENT_FIXTURES.filter(
+      (content) => content.contentType === "post",
+    ),
+  ].map((content) => ({
     id: content.id,
     contentDocument: content.contentDocument,
     tags: content.tags,
@@ -66,29 +100,26 @@ export async function seedContent(tx: SeedTransaction): Promise<void> {
     target: posts.id,
   });
 
-  // Step 3: Articles
-  const articleRows = CONTENT_FIXTURES.filter(
-    (content) => content.contentType === "article",
-  ).map((content) => {
-    if (content.contentType !== "article") {
-      throw new Error("Invalid Article fixture");
-    }
-
-    return {
-      id: content.id,
-      title: content.title,
-      slug: content.slug,
-      subtitle: content.subtitle,
-      contentDocument: content.contentDocument,
-      excerpt: content.excerpt,
-      tags: content.tags,
-      readTime: content.readTime,
-      coverImageUrl: content.coverImageUrl,
-      coverImagePublicId: null,
-      coverImageAltText: content.coverImageAltText,
-      coverImageCredit: content.coverImageCredit,
-    };
-  });
+  // Step 3: Articles (standard + moderated lifecycle article)
+  const articleRows = [
+    ...CONTENT_FIXTURES.filter((content) => content.contentType === "article"),
+    ...LIFECYCLE_CONTENT_FIXTURES.filter(
+      (content) => content.contentType === "article",
+    ),
+  ].map((content) => ({
+    id: content.id,
+    title: content.title,
+    slug: content.slug,
+    subtitle: content.subtitle,
+    contentDocument: content.contentDocument,
+    excerpt: content.excerpt,
+    tags: content.tags,
+    readTime: content.readTime,
+    coverImageUrl: content.coverImageUrl,
+    coverImagePublicId: null,
+    coverImageAltText: content.coverImageAltText,
+    coverImageCredit: content.coverImageCredit,
+  }));
 
   await tx.insert(articles).values(articleRows).onConflictDoNothing({
     target: articles.id,
@@ -166,7 +197,7 @@ export async function seedContent(tx: SeedTransaction): Promise<void> {
     .values(allArticleMediaRows)
     .onConflictDoNothing();
 
-  console.info(`Content items seeded: ${contentItemRows.length}`);
+  console.info(`Content items seeded: ${allContentItemRows.length}`);
   console.info(`Posts seeded: ${postRows.length}`);
   console.info(`Articles seeded: ${articleRows.length}`);
   console.info(`Post media seeded: ${postMediaRows.length}`);
