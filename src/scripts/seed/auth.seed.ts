@@ -13,22 +13,46 @@ import type { NewAuthChallenge } from "../../db/schema/auth-challenges";
 import type { NewAuthIdentity } from "../../db/schema/auth-identities";
 import type { NewAuthSession } from "../../db/schema/auth-sessions";
 import type { NewSecurityEvent } from "../../db/schema/security-events";
+import {
+  SECURITY_EVENT_OUTCOMES,
+  SECURITY_EVENT_TYPES,
+} from "@modules/sessions/security-event.repository";
 
 import { DEMO_USERS, seedSha256, seedUuid } from "./seed-data";
+import {
+  ALL_SEED_USERS,
+  DAY_MS,
+  DELETED_USER,
+  HOUR_MS,
+  LIFECYCLE_USERS,
+  SEED_NOW_MS,
+  SUSPENDED_PENDING_USER,
+  SUSPENDED_TIMED_USER,
+} from "./seed-lifecycle-data";
 import type { SeedTransaction } from "./seed-types";
 
+/**
+ * Seeds authentication identities, durable sessions, rotated refresh-token
+ * chains, challenge history across all 6 challenge purposes, security audit
+ * events, and waitlist subscribers.
+ *
+ * Security invariants enforced in seed fixtures:
+ * - Active demo users receive active sessions and rotated refresh tokens.
+ * - Suspended, banned, and deleted users receive strictly revoked historical
+ *   sessions and zero active refresh tokens.
+ * - Zero plaintext secrets or raw OTPs are written; only deterministic SHA-256
+ *   digests are persisted.
+ */
 export async function seedAuthAndWaitlist(
   tx: SeedTransaction,
   passwordHashByUserId: Map<string, string>,
 ) {
-  const now = Date.now();
-  const hourMs = 60 * 60 * 1000;
-  const dayMs = 24 * hourMs;
+  const now = SEED_NOW_MS;
 
-  // 1. Auth Identities (password for all + OAuth identities where enabled)
+  // 1. Auth Identities (password for all 16 users + OAuth identities where enabled)
   const identityRows: NewAuthIdentity[] = [];
 
-  for (const user of DEMO_USERS) {
+  for (const user of ALL_SEED_USERS) {
     const passwordHash = passwordHashByUserId.get(user.id);
     if (!passwordHash) {
       throw new Error(`Missing password hash for seeded user ${user.username}`);
@@ -40,7 +64,7 @@ export async function seedAuthAndWaitlist(
       provider: "password",
       providerSubject: null,
       passwordHash,
-      lastUsedAt: new Date(now - 2 * hourMs),
+      lastUsedAt: new Date(now - 2 * HOUR_MS),
       createdAt: user.createdAt,
       updatedAt: user.createdAt,
     });
@@ -52,7 +76,7 @@ export async function seedAuthAndWaitlist(
         provider: "google",
         providerSubject: `google-demo-sub-${user.username}`,
         passwordHash: null,
-        lastUsedAt: new Date(now - 12 * hourMs),
+        lastUsedAt: new Date(now - 12 * HOUR_MS),
         createdAt: user.createdAt,
         updatedAt: user.createdAt,
       });
@@ -65,7 +89,7 @@ export async function seedAuthAndWaitlist(
         provider: "github",
         providerSubject: `github-demo-sub-${user.username}`,
         passwordHash: null,
-        lastUsedAt: new Date(now - 24 * hourMs),
+        lastUsedAt: new Date(now - 24 * HOUR_MS),
         createdAt: user.createdAt,
         updatedAt: user.createdAt,
       });
@@ -74,7 +98,8 @@ export async function seedAuthAndWaitlist(
 
   await tx.insert(authIdentities).values(identityRows).onConflictDoNothing();
 
-  // 2. Auth Sessions (1 active web session per user + extra active/revoked sessions for alexmorgan & mayachen)
+  // 2. Auth Sessions
+  // Active demo users get active web sessions (+ multi-device & revoked history for top 3).
   const sessionRows: NewAuthSession[] = [];
   const activeSessionIds: Array<{
     sessionId: string;
@@ -84,7 +109,7 @@ export async function seedAuthAndWaitlist(
 
   for (const [index, user] of DEMO_USERS.entries()) {
     const webSessionId = seedUuid(`session:web:${user.id}`);
-    const createdAt = new Date(now - (index + 1) * dayMs);
+    const createdAt = new Date(now - (index + 1) * DAY_MS);
 
     sessionRows.push({
       id: webSessionId,
@@ -105,10 +130,10 @@ export async function seedAuthAndWaitlist(
       authMethods: ["password"],
       assuranceLevel: 1,
       createdAt,
-      lastSeenAt: new Date(now - (index + 1) * hourMs),
-      lastRefreshAt: new Date(now - (index + 2) * hourMs),
-      idleExpiresAt: new Date(now + 7 * dayMs),
-      absoluteExpiresAt: new Date(now + 30 * dayMs),
+      lastSeenAt: new Date(now - (index + 1) * HOUR_MS),
+      lastRefreshAt: new Date(now - (index + 2) * HOUR_MS),
+      idleExpiresAt: new Date(now + 7 * DAY_MS),
+      absoluteExpiresAt: new Date(now + 30 * DAY_MS),
       revokedAt: null,
       revokeReason: null,
     });
@@ -122,7 +147,7 @@ export async function seedAuthAndWaitlist(
     if (index < 3) {
       // Second active session (mobile/native) so the Active Sessions UI shows multiple devices.
       const nativeSessionId = seedUuid(`session:native:${user.id}`);
-      const nativeCreatedAt = new Date(now - 3 * dayMs);
+      const nativeCreatedAt = new Date(now - 3 * DAY_MS);
 
       sessionRows.push({
         id: nativeSessionId,
@@ -137,10 +162,10 @@ export async function seedAuthAndWaitlist(
         authMethods: user.googleAuth ? ["google"] : ["password"],
         assuranceLevel: 1,
         createdAt: nativeCreatedAt,
-        lastSeenAt: new Date(now - 5 * hourMs),
-        lastRefreshAt: new Date(now - 6 * hourMs),
-        idleExpiresAt: new Date(now + 10 * dayMs),
-        absoluteExpiresAt: new Date(now + 30 * dayMs),
+        lastSeenAt: new Date(now - 5 * HOUR_MS),
+        lastRefreshAt: new Date(now - 6 * HOUR_MS),
+        idleExpiresAt: new Date(now + 10 * DAY_MS),
+        absoluteExpiresAt: new Date(now + 30 * DAY_MS),
         revokedAt: null,
         revokeReason: null,
       });
@@ -152,7 +177,7 @@ export async function seedAuthAndWaitlist(
       });
 
       // Historical revoked session
-      const revokedCreatedAt = new Date(now - 20 * dayMs);
+      const revokedCreatedAt = new Date(now - 20 * DAY_MS);
       sessionRows.push({
         id: seedUuid(`session:revoked:${user.id}`),
         userId: user.id,
@@ -166,14 +191,40 @@ export async function seedAuthAndWaitlist(
         authMethods: ["password"],
         assuranceLevel: 1,
         createdAt: revokedCreatedAt,
-        lastSeenAt: new Date(now - 18 * dayMs),
-        lastRefreshAt: new Date(now - 18 * dayMs),
-        idleExpiresAt: new Date(now - 10 * dayMs),
-        absoluteExpiresAt: new Date(now - 5 * dayMs),
-        revokedAt: new Date(now - 18 * dayMs),
+        lastSeenAt: new Date(now - 18 * DAY_MS),
+        lastRefreshAt: new Date(now - 18 * DAY_MS),
+        idleExpiresAt: new Date(now - 10 * DAY_MS),
+        absoluteExpiresAt: new Date(now - 5 * DAY_MS),
+        revokedAt: new Date(now - 18 * DAY_MS),
         revokeReason: "user_logout",
       });
     }
+  }
+
+  // Non-active lifecycle users receive only historical revoked sessions.
+  for (const [index, user] of LIFECYCLE_USERS.entries()) {
+    const createdAt = new Date(user.statusUpdatedAt.getTime() - 10 * DAY_MS);
+
+    sessionRows.push({
+      id: seedUuid(`session:lifecycle-revoked:${user.id}`),
+      userId: user.id,
+      clientType: "web",
+      platform: "Linux",
+      deviceLabel: "Chrome on Linux",
+      userAgentSummary: "Chrome 131 / Linux",
+      firstIp: `198.51.100.${80 + index}`,
+      lastIp: `198.51.100.${80 + index}`,
+      authTime: createdAt,
+      authMethods: ["password"],
+      assuranceLevel: 1,
+      createdAt,
+      lastSeenAt: new Date(user.statusUpdatedAt.getTime() - HOUR_MS),
+      lastRefreshAt: new Date(user.statusUpdatedAt.getTime() - 2 * HOUR_MS),
+      idleExpiresAt: new Date(user.statusUpdatedAt.getTime() + 7 * DAY_MS),
+      absoluteExpiresAt: new Date(user.statusUpdatedAt.getTime() + 30 * DAY_MS),
+      revokedAt: user.statusUpdatedAt,
+      revokeReason: user.sessionRevokeReason,
+    });
   }
 
   await tx.insert(authSessions).values(sessionRows).onConflictDoNothing();
@@ -186,7 +237,7 @@ export async function seedAuthAndWaitlist(
     const currentId = seedUuid(`refresh:current:${session.sessionId}`);
 
     const parentIssuedAt = session.createdAt;
-    const currentIssuedAt = new Date(now - 2 * hourMs);
+    const currentIssuedAt = new Date(now - 2 * HOUR_MS);
 
     await tx.insert(refreshTokens).values({
       id: parentId,
@@ -195,7 +246,7 @@ export async function seedAuthAndWaitlist(
       parentTokenId: null,
       replacedByTokenId: null,
       issuedAt: parentIssuedAt,
-      expiresAt: new Date(parentIssuedAt.getTime() + 14 * dayMs),
+      expiresAt: new Date(parentIssuedAt.getTime() + 14 * DAY_MS),
       consumedAt: currentIssuedAt,
       revokedAt: null,
       reuseDetectedAt: null,
@@ -209,7 +260,7 @@ export async function seedAuthAndWaitlist(
       parentTokenId: parentId,
       replacedByTokenId: null,
       issuedAt: currentIssuedAt,
-      expiresAt: new Date(currentIssuedAt.getTime() + 14 * dayMs),
+      expiresAt: new Date(currentIssuedAt.getTime() + 14 * DAY_MS),
       consumedAt: null,
       revokedAt: null,
       reuseDetectedAt: null,
@@ -224,8 +275,8 @@ export async function seedAuthAndWaitlist(
     refreshTokenCount += 2;
   }
 
-  // 4. Auth Challenges (historical consumed/revoked challenges across all 4 purposes)
-  const challengePurposes = [
+  // 4. Auth Challenges (covers all 6 schema-supported challenge purposes)
+  const baseChallengePurposes = [
     "registration",
     "email_verification",
     "password_reset",
@@ -234,8 +285,9 @@ export async function seedAuthAndWaitlist(
 
   const challengeRows: NewAuthChallenge[] = DEMO_USERS.slice(0, 8).map(
     (user, index) => {
-      const purpose = challengePurposes[index % challengePurposes.length];
-      const createdAt = new Date(now - (15 - index) * dayMs);
+      const purpose =
+        baseChallengePurposes[index % baseChallengePurposes.length];
+      const createdAt = new Date(now - (15 - index) * DAY_MS);
       const isConsumed = index % 2 === 0;
 
       return {
@@ -258,6 +310,49 @@ export async function seedAuthAndWaitlist(
     },
   );
 
+  // Add consumed `account_appeal` and `account_deletion` OTP challenges for lifecycle parity.
+  const appealChallengeCreatedAt = new Date(
+    SUSPENDED_PENDING_USER.statusUpdatedAt.getTime() + 18 * HOUR_MS,
+  );
+  const deletionChallengeCreatedAt = new Date(
+    DELETED_USER.statusUpdatedAt.getTime() - 5 * 60 * 1000,
+  );
+
+  challengeRows.push(
+    {
+      id: seedUuid(`challenge:${SUSPENDED_PENDING_USER.id}:account_appeal`),
+      userId: SUSPENDED_PENDING_USER.id,
+      purpose: "account_appeal",
+      targetEmail: SUSPENDED_PENDING_USER.email,
+      secretHash: seedSha256(
+        `seed-challenge-secret:${SUSPENDED_PENDING_USER.id}:account_appeal`,
+      ),
+      attempts: 1,
+      maxAttempts: 5,
+      expiresAt: new Date(appealChallengeCreatedAt.getTime() + 15 * 60 * 1000),
+      consumedAt: new Date(appealChallengeCreatedAt.getTime() + 4 * 60 * 1000),
+      revokedAt: null,
+      createdAt: appealChallengeCreatedAt,
+    },
+    {
+      id: seedUuid(`challenge:${DELETED_USER.id}:account_deletion`),
+      userId: DELETED_USER.id,
+      purpose: "account_deletion",
+      targetEmail: DELETED_USER.email,
+      secretHash: seedSha256(
+        `seed-challenge-secret:${DELETED_USER.id}:account_deletion`,
+      ),
+      attempts: 1,
+      maxAttempts: 5,
+      expiresAt: new Date(
+        deletionChallengeCreatedAt.getTime() + 15 * 60 * 1000,
+      ),
+      consumedAt: DELETED_USER.statusUpdatedAt,
+      revokedAt: null,
+      createdAt: deletionChallengeCreatedAt,
+    },
+  );
+
   await tx.insert(authChallenges).values(challengeRows).onConflictDoNothing();
 
   // 5. Security Events (safe audit history — zero secrets)
@@ -274,7 +369,7 @@ export async function seedAuthAndWaitlist(
           outcome: "success",
           reason: null,
           metadata: { method: "password", clientType: "web" },
-          occurredAt: new Date(now - (index + 1) * dayMs),
+          occurredAt: new Date(now - (index + 1) * DAY_MS),
         },
         {
           id: seedUuid(`sec-event:refresh:${user.id}`),
@@ -284,23 +379,48 @@ export async function seedAuthAndWaitlist(
           outcome: "success",
           reason: null,
           metadata: { rotated: true },
-          occurredAt: new Date(now - (index + 2) * hourMs),
+          occurredAt: new Date(now - (index + 2) * HOUR_MS),
         },
       ];
     },
   );
 
-  // Add one failed login attempt audit record for realism
-  securityEventRows.push({
-    id: seedUuid("sec-event:failed-login:alexmorgan"),
-    userId: DEMO_USERS[0].id,
-    sessionId: null,
-    eventType: "auth.login",
-    outcome: "failure",
-    reason: "invalid_credentials",
-    metadata: { clientType: "web", ip: "198.51.100.99" },
-    occurredAt: new Date(now - 5 * dayMs),
-  });
+  // Add one failed login attempt and account-suspension security events for realism.
+  securityEventRows.push(
+    {
+      id: seedUuid("sec-event:failed-login:alexmorgan"),
+      userId: DEMO_USERS[0].id,
+      sessionId: null,
+      eventType: "auth.login",
+      outcome: "failure",
+      reason: "invalid_credentials",
+      metadata: { clientType: "web", ip: "198.51.100.99" },
+      occurredAt: new Date(now - 5 * DAY_MS),
+    },
+    {
+      id: seedUuid(`sec-event:suspended:${SUSPENDED_PENDING_USER.id}`),
+      userId: SUSPENDED_PENDING_USER.id,
+      sessionId: null,
+      eventType: SECURITY_EVENT_TYPES.ACCOUNT_SUSPENDED,
+      outcome: SECURITY_EVENT_OUTCOMES.SUCCESS,
+      reason: "account_suspended",
+      metadata: { seeded: true },
+      occurredAt: SUSPENDED_PENDING_USER.statusUpdatedAt,
+    },
+    {
+      id: seedUuid(`sec-event:suspended:${SUSPENDED_TIMED_USER.id}`),
+      userId: SUSPENDED_TIMED_USER.id,
+      sessionId: null,
+      eventType: SECURITY_EVENT_TYPES.ACCOUNT_SUSPENDED,
+      outcome: SECURITY_EVENT_OUTCOMES.SUCCESS,
+      reason: "account_suspended",
+      metadata: {
+        seeded: true,
+        suspendedUntil: SUSPENDED_TIMED_USER.suspendedUntil?.toISOString(),
+      },
+      occurredAt: SUSPENDED_TIMED_USER.statusUpdatedAt,
+    },
+  );
 
   await tx
     .insert(securityEvents)
@@ -322,7 +442,7 @@ export async function seedAuthAndWaitlist(
   const waitlistRows = waitlistEmails.map((email, index) => ({
     id: seedUuid(`waitlist:${email}`),
     email,
-    createdAt: new Date(now - (30 - index * 3) * dayMs),
+    createdAt: new Date(now - (30 - index * 3) * DAY_MS),
   }));
 
   await tx
