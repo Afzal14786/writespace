@@ -1503,6 +1503,36 @@ Migration `drizzle/0005_sad_frightful_four.sql` (with snapshot `drizzle/meta/000
 
 ---
 
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+
+- **Self Keep-Alive Worker (`src/shared/workers/keep-alive.worker.ts`)**: Added `KeepAliveWorker` to periodically send `GET` requests to the public `/health/live` endpoint, preventing idle spin-downs on PaaS free tiers (such as Render) while keeping scheduled background workers active.
+  - Automatically skips execution for `localhost` and `127.0.0.1` URLs.
+  - Uses `AbortController` with a 10-second request timeout and `.unref()` timers so it never blocks graceful shutdown.
+  - Aborts any in-flight ping and awaits clean termination on `close()`.
+- **Keep-Alive Environment Configuration (`src/config/env.ts`)**: Added Zod-validated environment variables:
+  - `KEEP_ALIVE_ENABLED` (default: `false`) — toggles the worker on/off.
+  - `KEEP_ALIVE_INTERVAL_MS` (default: `840000` / 14 minutes, min: `60000`) — controls ping frequency.
+  - `KEEP_ALIVE_URL` (optional) — overrides the target URL; automatically derives `<SERVER_URL origin>/health/live` when omitted.
+
+### Changed
+
+- **Server Lifecycle (`src/server.ts`)**: Wired `keepAliveWorker` into the HTTP server startup (`server.listen` callback) and registered it at the front of the `workers` shutdown queue (`workers.unshift`) for graceful `SIGTERM`/`SIGINT` cleanup.
+
+## Verification
+
+- [x] `npm run lint` passes with zero ESLint errors or warnings.
+- [x] `npm run build` (`tsc && tsc-alias`) compiles cleanly with zero TypeScript errors.
+
+---
+
 ## Related
 
 - [Writespace Engineering Documentation](README.md)
