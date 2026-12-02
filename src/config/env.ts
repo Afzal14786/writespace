@@ -187,6 +187,25 @@ const envSchema = z
       .positive()
       .default(60000),
 
+    // Self keep-alive worker (prevents idle spin-down on PaaS free tiers).
+    KEEP_ALIVE_ENABLED: z
+      .enum(["true", "false"])
+      .transform((value) => value === "true")
+      .prefault("false"),
+
+    KEEP_ALIVE_INTERVAL_MS: z.coerce
+      .number()
+      .int()
+      .min(60_000)
+      .default(14 * 60 * 1000),
+
+    // Optional explicit health URL; defaults to <SERVER_URL origin>/health/live.
+    KEEP_ALIVE_URL: z
+      .string()
+      .trim()
+      .url("KEEP_ALIVE_URL must be a valid URL")
+      .optional(),
+
     // HTTP / Application
 
     CLIENT_URL: z

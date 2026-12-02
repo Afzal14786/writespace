@@ -273,6 +273,14 @@ async function startServer(): Promise<void> {
 
     scheduledContentPublisherWorker.start();
 
+    const { keepAliveWorker } =
+      await import("./shared/workers/keep-alive.worker");
+
+    workers.unshift({
+      name: "Keep-alive worker",
+      close: () => keepAliveWorker.close(),
+    });
+
     // Start the HTTP server.
     server.listen(env.PORT, "0.0.0.0", () => {
       logger.info(`Server is running on port ${env.PORT}`);
