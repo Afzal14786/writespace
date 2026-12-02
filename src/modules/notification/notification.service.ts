@@ -90,7 +90,7 @@ class NotificationService implements INotificationService {
   ): Promise<void> {
     const { html, text } = welcomeTemplate({
       username,
-      ctaLink: `${process.env.CLIENT_URL || "#"}/onboarding`,
+      ctaLink: `${process.env.CLIENT_URL || "#"}/`,
     });
 
     await addEmailJob({
@@ -138,7 +138,7 @@ class NotificationService implements INotificationService {
       username,
       time,
       ip,
-      secureAccountLink: `${process.env.CLIENT_URL}/settings/security`,
+      secureAccountLink: `${process.env.CLIENT_URL}/settings?tab=security`,
     });
 
     await addEmailJob({
@@ -155,7 +155,7 @@ class NotificationService implements INotificationService {
   ): Promise<void> {
     const { html, text } = passwordUpdateTemplate({
       username,
-      contactSupportLink: `${process.env.CLIENT_URL}/contact`,
+      contactSupportLink: `${process.env.CLIENT_URL}/settings?tab=security`,
     });
 
     await addEmailJob({
@@ -172,7 +172,7 @@ class NotificationService implements INotificationService {
   ): Promise<void> {
     const { html, text } = profileUpdateTemplate({
       username,
-      profileLink: `${process.env.CLIENT_URL}/profile`,
+      profileLink: `${process.env.CLIENT_URL}/profile/${username}`,
     });
 
     await addEmailJob({
