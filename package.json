@@ -33,7 +33,7 @@
     "@opentelemetry/sdk-node": "^0.301.2",
     "@resvg/resvg-js": "^2.6.2",
     "bcryptjs": "^3.0.3",
-    "bullmq": "^5.66.4",
+    "bullmq": "^6.9.0",
     "cloudinary": "^2.11.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
